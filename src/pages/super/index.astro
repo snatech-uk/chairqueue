@@ -546,6 +546,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   [data-super] .u-brand i { font-size: 1.1rem; }
   .u-viewas { display: grid; gap: .7rem; }
   .u-biz { display: grid; gap: .8rem; }
+  .u-super__shops:has(> .u-biz) { grid-template-columns: 1fr; gap: 2rem; }
   .u-snippet { overflow-x: auto; margin: .6rem 0; padding: .8rem 1rem; border-radius: 10px; background: #111214; color: #ececed; font-size: .78rem; line-height: 1.5; white-space: pre; }
   .u-biz + .u-biz { margin-top: 1rem; }
   .u-biz__head { display: flex; justify-content: space-between; align-items: flex-start; gap: .8rem 1.2rem; flex-wrap: wrap; padding-bottom: .6rem; border-bottom: 2px solid var(--ink, #111214); }
