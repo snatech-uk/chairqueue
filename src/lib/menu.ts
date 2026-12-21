@@ -1,16 +1,30 @@
 // One place that turns the price list into HTML for each design.
 // Used at build time (for SEO) and in the browser (to show prices edited in the admin page).
 import { parseVisit, type VisitSettings } from './visit';
-import type { Category } from '../data/site';
+import { menu as builtIn, type Category } from '../data/site';
+import { emulatorPorts, useEmulator } from './store';
 
 export const STORE_KEY = 'hb-menu-v1';
+// Each shop's own draft on this device, and the super admin's draft of the default template.
+export const draftKey = (target: string) => `${STORE_KEY}:${target}`;
+// What the price editor can work on: one shop's own list, or the default template that every
+// new shop starts from.
+export const TEMPLATE = '__template__';
+// Hampton Barbers' list from before every shop had its own. Its own website (hamptonbarbers.uk)
+// may still read it, so publishing Hampton's list also keeps this copy up to date.
+export const LEGACY_SHOP = 'hampton-vale';
 
-// The published price list lives in Firebase (Firestore). Reading it needs no sign-in and no SDK.
+// The published price lists live in Firebase (Firestore). Reading them needs no sign-in and no SDK.
 const PROJECT_ID = import.meta.env.PUBLIC_FB_PROJECT_ID as string | undefined;
-export async function fetchLive(): Promise<{ menu: Category[]; visit: VisitSettings } | null> {
+const host = () => {
+  try { if (typeof location !== 'undefined' && useEmulator()) return `http://127.0.0.1:${emulatorPorts().fs}`; } catch { /* not in a browser */ }
+  return 'https://firestore.googleapis.com';
+};
+type Published = { menu: Category[]; visit: VisitSettings };
+async function readDoc(path: string): Promise<Published | null> {
   if (!PROJECT_ID) return null;
   try {
-    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/site/menu`);
+    const r = await fetch(`${host()}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`, { cache: 'no-store' });
     if (!r.ok) return null;
     const fields = (await r.json())?.fields;
     const json = fields?.json?.stringValue;
@@ -19,6 +33,25 @@ export async function fetchLive(): Promise<{ menu: Category[]; visit: VisitSetti
   } catch {
     return null;
   }
+}
+// The old single list (site/menu). Kept for the older Hampton designs that still read it.
+export const fetchLive = () => readDoc('site/menu');
+// The default template new shops start from: what the super admin published, else the built-in list.
+export async function fetchTemplate(): Promise<{ menu: Category[]; published: boolean }> {
+  const t = await readDoc('site/template');
+  return t?.menu.length ? { menu: t.menu, published: true } : { menu: builtIn, published: false };
+}
+// One shop's own price list, special dates and notice. `from` says where it came from:
+// 'shop' (the shop's own list), 'legacy' (Hampton's list from before), or 'template' (the
+// shop has not published its own yet, so it shows the default template).
+export async function fetchShopMenu(shop: string): Promise<Published & { from: 'shop' | 'legacy' | 'template' }> {
+  const own = await readDoc(`menus/${encodeURIComponent(shop)}`);
+  if (own) return { ...own, from: 'shop' };
+  if (shop === LEGACY_SHOP) {
+    const old = await readDoc('site/menu');
+    if (old?.menu.length) return { ...old, from: 'legacy' };
+  }
+  return { menu: (await fetchTemplate()).menu, visit: parseVisit(), from: 'template' };
 }
 
 const esc = (s: unknown) =>

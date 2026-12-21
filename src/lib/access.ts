@@ -23,7 +23,7 @@ export type Access = {
   b: string;           // a barber's profile at the shop, if any
 };
 export const GUEST: Access = { kind: 'guest', uid: '', email: '', name: '', shop: '', perms: [], b: '' };
-const ALL: Perm[] = ['queue', 'chair', 'reports', 'team', 'settings'];
+const ALL: Perm[] = ['queue', 'chair', 'reports', 'team', 'settings', 'prices'];
 
 export const ROLE_LABEL: Record<Kind, string> = {
   guest: 'Signed out', customer: 'Customer', barber: 'Barber', desk: 'Front desk', staff: 'Staff',
@@ -35,6 +35,7 @@ export const PERM_LABEL: Record<Perm, [string, string]> = {
   reports: ['Takings and reports', 'Money: takings, sales, barbers’ percentages'],
   team: ['Team', 'Add, change and remove barbers and staff logins'],
   settings: ['Queue settings', 'Minutes per cut, how busy we look, the message to customers'],
+  prices: ['Prices', 'The shop’s own price list: categories, services and prices, special dates and the shop notice'],
 };
 
 const base = () => (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
@@ -67,6 +68,7 @@ export function navFor(x: Access): Link[] {
     { id: 'reports', href: url('/admin/reports/'), label: 'Takings' },
     { id: 'agreement', href: url('/agreement/'), label: 'Agreements' },
     { id: 'prices', href: url('/admin/'), label: 'Prices' },
+    { id: 'viewas', href: `${url('/super/')}#view-as`, label: 'View as' },
   ];
   if (isStaff(x)) {
     const out: Link[] = [];
@@ -74,6 +76,7 @@ export function navFor(x: Access): Link[] {
     if (can(x, 'chair')) out.push({ id: 'barber', href: withShop('/barber/'), label: 'My chair' });
     if (can(x, 'team')) out.push({ id: 'team', href: `${withShop('/admin/live/')}#team`, label: 'Team' });
     if (can(x, 'settings')) out.push({ id: 'settings', href: `${withShop('/admin/live/')}#settings`, label: 'Settings' });
+    if (can(x, 'prices')) out.push({ id: 'prices', href: withShop('/admin/'), label: 'Prices' });
     if (can(x, 'reports')) out.push({ id: 'reports', href: withShop('/admin/reports/'), label: 'Takings' });
     if (x.kind === 'owner') out.push({ id: 'agreement', href: url('/agreement/'), label: 'Agreement' });
     out.push({ id: 'tv', href: url(`/board/${encodeURIComponent(x.shop)}/`), label: 'Shop TV' });
@@ -91,7 +94,7 @@ export function homeOf(x: Access): Link {
   if (x.kind === 'guest') return { id: 'signin', href: url('/signin/'), label: 'Sign in' };
   if (x.kind === 'customer') return { id: 'account', href: url('/account/'), label: 'My account' };
   if (x.kind === 'super') return { id: 'super', href: url('/super/'), label: 'Super admin' };
-  const n = navFor(x).filter((l) => l.id !== 'tv' && l.id !== 'agreement' && l.id !== 'settings' && l.id !== 'team');
+  const n = navFor(x).filter((l) => l.id !== 'tv' && l.id !== 'agreement' && l.id !== 'settings' && l.id !== 'team' && l.id !== 'prices');
   return n[0] ?? { id: 'account', href: url('/account/'), label: 'My account' };
 }
 
@@ -115,6 +118,7 @@ export const NEED_TEXT: Record<string, string> = {
   'perm:reports': 'people who can see the shop’s takings',
   'perm:team': 'people who manage the shop’s team',
   'perm:settings': 'people who change the queue settings',
+  'perm:prices': 'people who manage the shop’s prices',
   any: 'signed-in people',
 };
 

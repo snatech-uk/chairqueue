@@ -186,7 +186,7 @@ const icons = {
 <script>
   import { addWalkIn, arrive, barberLabel, boardView, callNext, clearQueue, clockText, cutMinutes, dropBarber, lapsed, minsText, removeTicket, setBarber, setOptions, uncall, type LiveMode } from '../../lib/board';
   import { createDesk } from '../../lib/desk';
-  import { finishAndPay, loadServices, type Service } from '../../lib/paysheet';
+  import { finishAndPay, type Service } from '../../lib/paysheet';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { shopInfo, shopName } from '../../lib/shops';
   import { customerContact } from '../../lib/cloud';
@@ -197,8 +197,7 @@ const icons = {
   import { trackForm } from '../../lib/dirty';
 
   const root = document.querySelector<HTMLElement>('[data-desk]')!;
-  let services = JSON.parse(root.dataset.services || '[]') as Service[];
-  loadServices(services).then((list) => { services = list; });
+  const services = JSON.parse(root.dataset.services || '[]') as Service[];
   const base = root.dataset.base ?? '';
   const emu = new URLSearchParams(location.search).has('emulator');
   const tabs = [...document.querySelectorAll<HTMLElement>('[data-tab]')];
@@ -219,7 +218,7 @@ const icons = {
   const reloadLogins = () => { const shop = tab; loginsFor = shop; cloud.listStaff(desk.role() === 'owner' ? undefined : desk.me()?.shop).then((list) => { if (loginsFor === shop) { logins = list; draw(); } }).catch(() => { logins = []; draw(); }); };
 
   // What this login may do here (the database rules check the same).
-  const ALL: cloud.Perm[] = ['queue', 'chair', 'reports', 'team', 'settings'];
+  const ALL: cloud.Perm[] = cloud.PERMS;
   const myPerms = (): cloud.Perm[] => desk.role() === 'owner' ? ALL : desk.role() === 'staff' ? desk.me()?.perms ?? [] : [];
   const can = (p: cloud.Perm) => myPerms().includes(p);
   const full = () => desk.role() === 'owner' || desk.me()?.role === 'admin' || desk.me()?.role === 'coadmin';

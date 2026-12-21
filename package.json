@@ -28,6 +28,7 @@
     "test:perms": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"node scripts/test-perms.mjs\"",
     "test:roles": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-roles.mjs .check\"",
     "test:layout": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-layout.mjs .check\"",
+    "test:prices": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-shop-prices.mjs .check\"",
     "test:attack": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-attack.mjs\""
   },
   "dependencies": {

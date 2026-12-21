@@ -107,11 +107,30 @@ await put(ADMIN, 'boards/hampton-vale/private/pay', { rules: {}, updatedAt: now 
 allowed(await get(money, 'boards/hampton-vale/private/pay'), 'a reports-only login can open the barbers’ percentages');
 refused(await get(desk, 'boards/hampton-vale/private/pay'), 'the front desk cannot open the barbers’ percentages');
 
-// ---------- nobody at a shop can change the public price list ----------
-for (const [who, label] of [[owner, 'the shop owner'], [co, 'a co-admin'], [desk, 'the front desk'], [barber, 'a barber']]) {
-  refused(await put(who, 'site/menu', { json: '[]', updatedAt: now }), `${label} cannot change the public price list`);
-}
-allowed(await put(sup, 'site/menu', { json: '[]', updatedAt: now }), 'the super admin can publish the price list');
+// ---------- every shop has its own price list ----------
+const priced = (name) => ({ json: JSON.stringify([{ name: 'Cuts', items: [{ name, price: '£15', note: '' }] }]), updatedAt: now });
+await put(ADMIN, 'shops/kings', { name: 'Kings', status: 'live', queue: 1, updatedAt: now });
+allowed(await put(owner, 'menus/hampton-vale', priced('Gents Cut')), 'the shop owner publishes their own shop’s prices');
+allowed(await put(co, 'menus/hampton-vale', priced('Skin Fade')), 'a co-admin can change their shop’s prices');
+allowed(await put(owner, 'site/menu', priced('Gents Cut')), 'Hampton’s owner keeps Hampton’s older list in step (for its own website)');
+refused(await put(kings, 'site/menu', priced('Hacked')), 'another shop cannot touch Hampton’s older list');
+refused(await put(desk, 'menus/hampton-vale', priced('Cheap')), 'the front desk cannot change prices (no prices permission)');
+refused(await put(barber, 'menus/hampton-vale', priced('Cheap')), 'a barber cannot change prices');
+refused(await put(money, 'menus/hampton-vale', priced('Cheap')), 'a reports-only login cannot change prices');
+allowed(await put(owner, `staff/${newbie.uid}`, login(newbie, 'staff', { perms: ['prices'] })), 'the shop owner can give a login the prices permission');
+allowed(await put(newbie, 'menus/hampton-vale', priced('Gents Cut')), 'and that login can then change the shop’s prices');
+refused(await put(newbie, 'menus/kings', priced('Gents Cut')), 'but never another shop’s');
+refused(await put(owner, 'menus/kings', priced('Gents Cut')), 'a shop owner cannot change another shop’s prices');
+refused(await put(owner, 'menus/no-such-shop', priced('Gents Cut')), 'nobody can make a price list for a shop that does not exist');
+refused(await put(owner, 'menus/hampton-vale', { ...priced('X'), extra: 'field' }), 'a price list cannot carry other fields');
+allowed(await put(sup, 'menus/kings', priced('Kings Cut')), 'the super admin can change any shop’s prices');
+allowed(await get(cust, 'menus/kings'), 'anyone can read a shop’s prices');
+allowed(await get(null, 'menus/hampton-vale'), 'even signed out');
+allowed(await put(sup, 'site/template', priced('Gents Cut')), 'the super admin publishes the default template');
+refused(await put(owner, 'site/template', priced('Gents Cut')), 'a shop owner cannot change the default template');
+refused(await put(sup, 'site/template', { ...priced('X'), visit: '{}' }), 'the template has no special dates');
+allowed(await get(null, 'site/template'), 'anyone can read the default template');
+await del(ADMIN, `staff/${newbie.uid}`);
 
 // ---------- customers' details: only for a customer this shop is serving ----------
 await put(ADMIN, `customers/${cust.uid}`, { name: 'Sam', email: cust.email, mobile: '07700900123', at: now, seen: now });

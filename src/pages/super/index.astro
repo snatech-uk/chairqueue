@@ -36,11 +36,17 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
             <button type="submit" class="u-btn u-btn--primary">Add this shop</button>
           </form>
         </details>
+        <section class="u-panel u-viewas" id="view-as" data-view-as aria-labelledby="va-title">
+          <div class="u-h"><h2 id="va-title">View as</h2></div>
+          <p class="u-hint">See ChairQueue exactly as someone else does, without their password: a customer, a shop’s owner, its front desk, a barber, or one person on its team. A red bar stays on screen while you are viewing; press “Stop viewing as” or open Super admin to come back. Anything you change while viewing is real and is saved.</p>
+          <label class="u-field">Shop <select class="u-input" data-va-shop>{shops.map((s) => <option value={s.id}>{s.name}</option>)}</select></label>
+          <div class="u-viewas__who" data-va-list aria-live="polite"></div>
+        </section>
         <div class="u-super__shops" data-cards>
           {shops.map((s) => <SuperShop shop={s} />)}
         </div>
         <template data-card-tpl><SuperShop shop={{ ...shops[0], id: '__shop__', path: '__shop__', name: 'New shop', place: '', website: '/queue/__shop__/' }} /></template>
-        <p class="u-hint u-super__foot">A shop owner adds their own barbers and front-desk logins under “Queue and barbers”, then Barbers. Prices are changed on the <a class="u-link" href={`${base}/admin/`}>prices page</a>.</p>
+        <p class="u-hint u-super__foot">A shop owner adds their own barbers and front-desk logins under “Queue and barbers”, then Barbers. Every shop has its own price list: the shop owner changes it under Prices, and you can open any shop’s from its “Prices” button. New shops start from the <a class="u-link" href={`${base}/admin/?shop=__template__`}>default price template</a>.</p>
       </div>
     </div>
   </main>
@@ -56,6 +62,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   import { mountGuide } from '../../lib/guide';
   import { trackForm } from '../../lib/dirty';
   import type { Agreement, StaffInfo } from '../../lib/cloud';
+  import { fetchTemplate } from '../../lib/menu';
+  import { accessOf, homeOf } from '../../lib/access';
   mountGuide();
 
   const root = document.querySelector<HTMLElement>('[data-super]')!;
@@ -182,8 +190,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   });
 
   const boards: Record<string, Board | null> = {};
+  let onBoards = () => {};
   const paint = () => {
     const now = Date.now();
+    onBoards();
     for (const id of ids) {
       const c = card(id);
       const b = boards[id];
@@ -245,7 +255,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       }
       status.textContent = 'Checking this login…';
       account.innerHTML = '';
-      const who = await api.whoAmI();
+      const who = await api.realWho();
       if (who.role !== 'owner') {
         status.textContent = 'This login cannot open Super admin.';
         account.innerHTML = `<p><strong>Only the super admin can open this screen.</strong> You are signed in as ${esc(a.email)}. <button type="button" class="u-link" data-out>Sign out</button></p>`;
@@ -260,10 +270,59 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       for (const id of ids) watch(id);
       loadMoney();
       loadTryOn();
-      loadPeople();
+      loadPeople().then(drawViewAs);
+      me = a;
       moneyTimer = window.setInterval(() => { loadMoney(); loadPeople(); }, 60_000);
     });
     account.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-out]')) api.accountSignOut(); });
+
+    // ---------- View as ----------
+    let me: { uid: string; email: string; name: string } | null = null;
+    const vaShop = $<HTMLSelectElement>('[data-va-shop]');
+    const vaList = $('[data-va-list]');
+    const wantShop = new URLSearchParams(location.search).get('shop');
+    if (wantShop && [...vaShop.options].some((o) => o.value === wantShop)) vaShop.value = wantShop;
+    type Choice = { label: string; hint: string; view: import('../../lib/cloud').ViewAs };
+    let choices: Choice[] = [];
+    function drawViewAs() {
+      const id = vaShop.value;
+      const name = shopInfo(id).name;
+      const team = staff.filter((x) => x.shop === id);
+      const chairs = Object.entries(boards[id]?.staff ?? {}).map(([b, x]) => ({ b, name: (x as { name?: string }).name || 'Barber' }));
+      choices = [
+        { label: 'A customer', hint: 'Finding shops, joining a queue, their account and loyalty cards', view: { kind: 'customer' } },
+        { label: 'Shop owner', hint: `Everything at ${name}: queue, team, settings, prices, takings`, view: { kind: 'staff', staff: api.roleAt(id, 'admin', 'Shop owner'), label: `Shop owner · ${name}` } },
+        { label: 'Front desk', hint: 'The queue desk and queue settings', view: { kind: 'staff', staff: api.roleAt(id, 'desk', 'Front desk'), label: `Front desk · ${name}` } },
+        ...chairs.map((c) => ({ label: `Barber: ${c.name}`, hint: 'Their own chair on the barber panel', view: { kind: 'staff' as const, staff: api.roleAt(id, 'barber', c.name, c.b), label: `${c.name} (barber) · ${name}` } })),
+        ...team.map((x) => ({ label: x.name || x.email, hint: `${x.role === 'admin' ? 'Shop owner' : x.role === 'coadmin' ? 'Co-admin' : x.role === 'barber' ? 'Barber' : x.role === 'desk' ? 'Front desk' : 'Custom'} login · ${x.email}`, view: { kind: 'staff' as const, staff: x, label: `${x.name || x.email} · ${name}` } })),
+      ];
+      const html = choices.map((c, i) => `<button type="button" class="u-btn u-viewas__btn" data-va="${i}"><b>${esc(c.label)}</b><small>${esc(c.hint)}</small></button>`).join('');
+      if (vaList.innerHTML !== html) vaList.innerHTML = html;
+    }
+    onBoards = drawViewAs;
+    // "View as…" on a shop's card picks that shop here.
+    cards.addEventListener('click', (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLAnchorElement>('[data-view-as-shop]');
+      if (!t) return;
+      e.preventDefault();
+      const id = t.dataset.viewAsShop!;
+      if (![...vaShop.options].some((o) => o.value === id)) vaShop.add(new Option(shopInfo(id).name, id));
+      vaShop.value = id;
+      drawViewAs();
+      $('[data-view-as]').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    });
+    vaShop.addEventListener('change', drawViewAs);
+    drawViewAs();
+    vaList.addEventListener('click', (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-va]');
+      const c = t ? choices[Number(t.dataset.va)] : null;
+      if (!c || !me) return;
+      api.startViewAs(c.view);
+      const who = c.view.kind === 'customer' ? { role: 'none' as const, staff: null } : { role: 'staff' as const, staff: c.view.staff };
+      const x = accessOf(me, who);
+      const emu = /[?&](emulator(?:=[^&]*)?)/.exec(location.search)?.[1];
+      location.href = c.view.kind === 'customer' ? `${base}/queue/${encodeURIComponent(vaShop.value)}/${emu ? `?${emu}` : ''}` : homeOf(x).href;
+    });
 
     // ---------- adding a shop ----------
     const addForm = $<HTMLFormElement>('[data-add-shop]');
@@ -292,6 +351,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       try {
         const d = { name: g('name'), area: g('area'), place: g('place'), phone: g('phone'), hours: g('hours') };
         await api.createShop(id, d);
+        // The new shop gets its own copy of the default price list, which it then changes as it likes.
+        await api.saveShopMenu(id, (await fetchTemplate()).menu).catch(() => { /* it shows the template until it publishes its own */ });
         const info: ShopInfo = { ...d, directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1 };
         rememberShop(id, info);
         addForm.reset();
@@ -376,4 +437,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   .u-sshop__edit summary { cursor: pointer; font-weight: 650; font-size: .92rem; color: var(--muted); padding: .4rem 0; }
   .u-sshop__edit[open] summary { color: var(--text); margin-bottom: .6rem; }
   [data-super] .u-brand i { font-size: 1.1rem; }
+  .u-viewas { display: grid; gap: .7rem; }
+  .u-viewas__who { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); }
+  .u-viewas__btn { display: grid; justify-items: start; gap: .15rem; height: auto; min-height: 3.4rem; padding: .6rem .8rem; text-align: left; white-space: normal; }
+  .u-viewas__btn small { font-weight: 500; color: var(--muted); font-size: .8rem; line-height: 1.35; }
 </style>

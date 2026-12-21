@@ -279,8 +279,8 @@ export async function amOwner(): Promise<boolean> {
 // partner agreement); 'coadmin' has the same access but cannot touch the shop owner; 'barber'
 // and 'desk' are fixed sets; 'staff' is a custom login with the permissions its shop chose.
 export type StaffRole = 'admin' | 'coadmin' | 'barber' | 'desk' | 'staff';
-export type Perm = 'queue' | 'chair' | 'reports' | 'team' | 'settings';
-export const PERMS: Perm[] = ['queue', 'chair', 'reports', 'team', 'settings'];
+export type Perm = 'queue' | 'chair' | 'reports' | 'team' | 'settings' | 'prices';
+export const PERMS: Perm[] = ['queue', 'chair', 'reports', 'team', 'settings', 'prices'];
 export type StaffInfo = { uid: string; email: string; name: string; shop: string; b: string; role: StaffRole; perms: Perm[]; at: number; agreement?: string };
 export type Role = 'owner' | 'staff' | 'new' | 'none';
 // The same sets as the database rules (permsOf in firestore.rules).
@@ -291,9 +291,10 @@ const staffOf = (uid: string, d: Record<string, unknown>): StaffInfo => {
   const role = ROLES.includes(d.role as StaffRole) ? d.role as StaffRole : 'desk';
   return { uid, email: String(d.email ?? ''), name: String(d.name ?? ''), shop: String(d.shop ?? ''), b: String(d.b ?? ''), role, perms: permsOf(role, Array.isArray(d.perms) ? d.perms as Perm[] : []), at: Number(d.at ?? 0), ...(d.agreement ? { agreement: String(d.agreement) } : {}) };
 };
-// What the signed-in account is to the shop: the owner, a staff login the owner added, the
-// first login on a site nobody owns yet ('new'), or an account that has not been added ('none').
-export async function whoAmI(): Promise<{ role: Role; staff: StaffInfo | null }> {
+// What the signed-in account really is: the owner (super admin), a staff login the owner
+// added, the first login on a site nobody owns yet ('new'), or an account that has not been
+// added ('none'). Only the super admin page uses this directly; everything else uses whoAmI.
+export async function realWho(): Promise<{ role: Role; staff: StaffInfo | null }> {
   const { auth, db } = fb();
   const uid = auth.currentUser?.uid;
   if (!uid) return { role: 'none', staff: null };
@@ -307,6 +308,43 @@ export async function whoAmI(): Promise<{ role: Role; staff: StaffInfo | null }>
     if (s.exists()) return { role: 'staff', staff: staffOf(uid, s.data()) };
   } catch { /* not a staff login */ }
   return { role: 'none', staff: null };
+}
+
+// ---------- View as (the super admin only) ----------
+// The super admin can see ChairQueue exactly as someone else does: a customer, a shop's owner,
+// its front desk, a barber, or one named person on a shop's team. It needs nobody's password:
+// the super admin stays signed in as themselves, and every page is shown as that role would see
+// it. Changes made while viewing are real and saved with the super admin's own login (the
+// database lets the super admin change anything at every shop). Kept on this device only.
+export type ViewAs = { kind: 'customer' } | { kind: 'staff'; staff: StaffInfo; label: string };
+const VIEW_KEY = 'cq-view-as-v1';
+export function viewingAs(): ViewAs | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null');
+    if (v?.kind === 'customer') return { kind: 'customer' };
+    if (v?.kind === 'staff' && v.staff && typeof v.staff.shop === 'string') return { kind: 'staff', staff: staffOf(String(v.staff.uid ?? ''), v.staff), label: String(v.label ?? '') };
+  } catch { /* storage blocked */ }
+  return null;
+}
+export function startViewAs(v: ViewAs) {
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
+}
+export function stopViewAs() {
+  try { localStorage.removeItem(VIEW_KEY); } catch { /* storage blocked */ }
+}
+// A role at a shop, without a particular person: the shop owner, a co-admin or the front desk.
+// `b` makes it one barber's chair.
+export const roleAt = (shop: string, role: StaffRole, name: string, b = ''): StaffInfo => ({ uid: '', email: '', name, shop, b, role, perms: permsOf(role), at: 0 });
+
+// What the signed-in account is to the shop, as every page should treat it: the real answer,
+// unless the super admin is viewing as someone else on this device.
+export async function whoAmI(): Promise<{ role: Role; staff: StaffInfo | null }> {
+  const real = await realWho();
+  if (real.role !== 'owner') return real;
+  const v = viewingAs();
+  if (!v) return real;
+  if (v.kind === 'customer') return { role: 'none', staff: null };
+  return { role: 'staff', staff: v.staff };
 }
 // Every staff login (the super admin), or one shop's whole team (anyone there with the team permission).
 export async function listStaff(shop?: string): Promise<StaffInfo[]> {
@@ -517,6 +555,17 @@ export async function createShop(id: string, d: Pick<ShopDetails, 'name' | 'area
     directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1, createdAt: now, updatedAt: now,
   });
 }
+// A shop's own price list (and its special dates and notice). The shop owner, co-admins and
+// logins with the prices permission change their shop's; the super admin can change any shop's.
+// `template` saves the default list every new shop starts from (super admin only).
+export const saveShopMenu = (shop: string, menu: unknown[], visit?: { notice: string; overrides: unknown[] }) => setDoc(doc(fb().db, 'menus', shop), {
+  json: JSON.stringify(menu), ...(visit && (visit.notice || visit.overrides.length) ? { visit: JSON.stringify(visit) } : {}), updatedAt: Date.now(),
+});
+export const saveTemplate = (menu: unknown[]) => setDoc(doc(fb().db, 'site', 'template'), { json: JSON.stringify(menu), updatedAt: Date.now() });
+// Hampton's list from before every shop had its own: Hampton's own website may still read it.
+export const saveLegacyMenu = (menu: unknown[], visit?: { notice: string; overrides: unknown[] }) => setDoc(doc(fb().db, 'site', 'menu'), {
+  json: JSON.stringify(menu), ...(visit && (visit.notice || visit.overrides.length) ? { visit: JSON.stringify(visit) } : {}), updatedAt: Date.now(),
+});
 // Whether this customer has already had their first-visit member discount at this shop.
 // A customer can ask about themselves; the shop's staff can ask about a customer in their queue.
 export async function memberUsed(shop: string, uid: string): Promise<boolean> {

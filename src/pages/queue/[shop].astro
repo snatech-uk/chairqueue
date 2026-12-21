@@ -74,6 +74,13 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
           <div><small>Waiting</small><b data-live="waiting">–</b></div>
         </section>
 
+        <section class="u-panel u-prices" id="prices" data-prices aria-labelledby="q-prices" hidden>
+          <div class="u-h"><h2 id="q-prices">Prices</h2></div>
+          <p class="u-banner u-banner--note" data-prices-notice hidden></p>
+          <ul class="u-prices__dates" data-prices-dates hidden></ul>
+          <div data-prices-list></div>
+        </section>
+
         {others.length > 0 && <section class="u-panel" aria-labelledby="q-shops">
           <div class="u-h"><h2 id="q-shops">Our other shops</h2><span>Tap one to see its queue</span></div>
           <ul class="u-shops">
@@ -153,6 +160,42 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     </dialog>
   </main>
 </Base>
+
+<script>
+  // This shop's own price list, special dates and notice (each shop has its own).
+  import { fetchShopMenu } from '../../lib/menu';
+  import { fmt } from '../../data/site';
+  import { esc } from '../../lib/store';
+  const box = document.querySelector<HTMLElement>('[data-prices]');
+  const shop = document.querySelector<HTMLElement>('[data-queue-page]')?.dataset.queuePage;
+  if (box && shop) fetchShopMenu(shop).then((m) => {
+    const cats = m.menu.filter((c) => c && Array.isArray(c.items) && c.items.length);
+    if (!cats.length) return;
+    box.querySelector<HTMLElement>('[data-prices-list]')!.innerHTML = cats.map((c) => `<div class="u-prices__cat"><h3>${esc(c.name)}</h3><ul>${c.items.map((i) =>
+      `<li><span>${esc(i.name)}${i.note ? `<small>${esc(i.note)}</small>` : ''}</span><b>${esc(i.price)}</b></li>`).join('')}</ul></div>`).join('');
+    const note = box.querySelector<HTMLElement>('[data-prices-notice]')!;
+    note.textContent = m.visit.notice;
+    note.hidden = !m.visit.notice;
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+    const soon = m.visit.overrides.filter((o) => o.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
+    const dates = box.querySelector<HTMLElement>('[data-prices-dates]')!;
+    dates.innerHTML = soon.map((o) => `<li><b>${esc(new Date(`${o.date}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }))}</b> ${o.closed ? 'Closed' : `${esc(fmt(o.open))} to ${esc(fmt(o.close))}`}</li>`).join('');
+    dates.hidden = !soon.length;
+    box.hidden = false;
+    if (location.hash === '#prices') box.scrollIntoView();
+  });
+</script>
+<style is:global>
+  .u-prices__cat + .u-prices__cat { margin-top: 1rem; }
+  .u-prices__cat h3 { font-weight: 750; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted, #666); margin-bottom: .35rem; }
+  .u-prices__cat ul, .u-prices__dates { list-style: none; margin: 0; padding: 0; }
+  .u-prices__cat li { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .45rem 0; border-bottom: 1px solid var(--line, rgb(0 0 0 / .08)); }
+  .u-prices__cat li:last-child { border-bottom: 0; }
+  .u-prices__cat li span { display: grid; min-width: 0; }
+  .u-prices__cat li small { color: var(--muted, #666); font-size: .82rem; }
+  .u-prices__cat li b { flex: none; font-variant-numeric: tabular-nums; }
+  .u-prices__dates { display: grid; gap: .25rem; margin-bottom: .8rem; font-size: .92rem; }
+</style>
 
 <script>
   import { agoText, arrive, boardView, clockText, join, leave, londonDay, ord, placeOf, runLate, GRACE_MIN, MAX_LINE, QueueError, type Board, type BoardView } from '../../lib/board';

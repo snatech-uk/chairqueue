@@ -40,7 +40,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
 <script>
   import { addWalkIn, barberLabel, boardView, callNext, clockText, cutMinutes, minsText, removeTicket, setBarber, uncall } from '../lib/board';
   import { createDesk } from '../lib/desk';
-  import { finishAndPay, loadServices, type Service } from '../lib/paysheet';
+  import { finishAndPay, type Service } from '../lib/paysheet';
   import { signInHtml, wireSignIn } from '../lib/signin';
   import { shopName } from '../lib/shops';
   import { money, type Sale } from '../lib/sales';
@@ -51,8 +51,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
 
   const root = document.querySelector<HTMLElement>('[data-barber-app]')!;
   const shops = JSON.parse(root.dataset.shops!) as { id: string; name: string }[];
-  let services = JSON.parse(root.dataset.services || '[]') as Service[];
-  loadServices(services).then((list) => { services = list; });
+  const services = JSON.parse(root.dataset.services || '[]') as Service[];
   const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
   const statusEl = $('#bp-status'), whoEl = $('[data-who]'), setupEl = $('[data-setup]'), chairEl = $('[data-chair]'), todayEl = $('[data-today]'), dockEl = $('[data-dock]');
   const waitingEl = $('[data-waiting]'), queueEl = $('[data-queue]'), summaryEl = $('[data-summary]'), account = $('#bp-account');
