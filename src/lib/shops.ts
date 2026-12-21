@@ -11,10 +11,26 @@ import { read, write, useEmulator, emulatorPorts } from './store';
 // `status` is 'setup' (being onboarded), 'live' or 'paused'; `queue` is 1 while customers can
 // join the queue from their phone (0 = walk-ins at the desk only). Both are the super admin's.
 export type ShopStatus = 'setup' | 'live' | 'paused';
-export type ShopInfo = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: ShopStatus; queue: number; area: string; website: string };
+// `biz` is the business (shop owner's company) the shop belongs to. A shop from before businesses
+// existed is a business of its own, with the shop's id.
+export type ShopInfo = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: ShopStatus; queue: number; area: string; website: string; biz: string };
 const KEY = 'hb-shops-v1';
 const FIELDS = ['name', 'place', 'phone', 'hours', 'directionsUrl'] as const;
 let saved: Record<string, Partial<ShopInfo>> = read<Record<string, Partial<ShopInfo>>>(KEY) ?? {};
+// The businesses: each shop owner's company, with its name and whether all its shops share one
+// price list ('shared') or each has its own ('shop').
+export type Business = { name: string; prices: 'shop' | 'shared' };
+const BIZ_KEY = 'cq-biz-v1';
+let businesses: Record<string, Business> = read<Record<string, Business>>(BIZ_KEY) ?? {};
+export const bizOf = (shop: string) => shopInfo(shop).biz;
+export const business = (biz: string): Business & { id: string } => {
+  const b = businesses[biz];
+  const first = knownShopIds().find((id) => bizOf(id) === biz);
+  return { id: biz, name: b?.name || (first ? shopInfo(first).name : biz), prices: b?.prices ?? 'shop' };
+};
+export const businessIds = () => [...new Set([...Object.keys(businesses), ...knownShopIds().map(bizOf)])];
+export const shopsOfBiz = (biz: string) => knownShopIds().filter((id) => bizOf(id) === biz);
+export const rememberBusiness = (id: string, b: Business) => { businesses = { ...businesses, [id]: b }; write(BIZ_KEY, businesses); document.dispatchEvent(new Event('hb-shops')); };
 const pct = (x: unknown) => { const n = Math.round(Number(x)); return Number.isFinite(n) && n > 0 && n <= 50 ? n : 0; };
 const stampsOf = (x: unknown) => { const n = Math.round(Number(x)); return Number.isFinite(n) && n >= 2 && n <= 20 ? n : 0; };
 const statusOf = (x: unknown): ShopStatus => (x === 'setup' || x === 'paused' ? x : 'live');
@@ -27,6 +43,7 @@ export function shopInfo(id: string): ShopInfo {
   return {
     name: pick('name'), place: pick('place'), phone: pick('phone'), hours: pick('hours'), directionsUrl: pick('directionsUrl'), offer: pct(o.offer), tryOn: upTo(o.tryOn, 20), tryCap: upTo(o.tryCap, 5000), loyalty: stampsOf(o.loyalty),
     status: o.status ? statusOf(o.status) : (d.status ?? 'live'), queue: o.queue === 0 ? 0 : 1, area: typeof o.area === 'string' ? o.area : d.area, website: typeof o.website === 'string' ? o.website : '',
+    biz: typeof o.biz === 'string' && o.biz ? o.biz : id,
   };
 }
 export const shopName = (id: string) => shopInfo(id).name;
@@ -72,12 +89,22 @@ export async function loadShops(): Promise<boolean> {
       if (d.fields?.queue) o.queue = Number((d.fields.queue as Record<string, unknown>).integerValue) === 0 ? 0 : 1;
       if (d.fields?.area) o.area = dec(d.fields.area).slice(0, 40);
       if (d.fields?.website) o.website = dec(d.fields.website).slice(0, 200);
+      if (d.fields?.biz) o.biz = dec(d.fields.biz).slice(0, 40);
       if (d.fields?.tryCap) o.tryCap = upTo((d.fields.tryCap as Record<string, unknown>).integerValue, 5000);
       next[d.name.split('/').pop()!] = o;
     }
-    const changed = JSON.stringify(next) !== JSON.stringify(saved);
+    let names: Record<string, Business> = {};
+    try {
+      const rb = await fetch(`${host}/v1/projects/${project}/databases/(default)/documents/businesses?pageSize=300`, { cache: 'no-store' });
+      if (rb.ok) for (const d of ((await rb.json()).documents ?? []) as { name: string; fields?: Record<string, Record<string, unknown>> }[]) {
+        names[d.name.split('/').pop()!] = { name: d.fields?.name ? dec(d.fields.name).slice(0, 60) : '', prices: d.fields?.prices && dec(d.fields.prices) === 'shared' ? 'shared' : 'shop' };
+      }
+    } catch { names = businesses; }
+    const changed = JSON.stringify(next) !== JSON.stringify(saved) || JSON.stringify(names) !== JSON.stringify(businesses);
     saved = next;
+    businesses = names;
     write(KEY, next);
+    write(BIZ_KEY, names);
     return changed;
   } catch {
     return false;
@@ -99,3 +126,12 @@ export function rememberShop(id: string, info: ShopInfo) {
 // of the site was built), in the order they were saved, plus the ones built into the site.
 const ON_HOLD = allShops.filter((s) => s.onHold).map((s) => s.id);
 export const knownShopIds = (): string[] => [...new Set([...START.map((s) => s.id), ...Object.keys(saved)])].filter((id) => !ON_HOLD.includes(id));
+
+// The shops a staff login works at: its own shop, or every shop of its business when it is the
+// shop owner, a co-admin, or was given all branches.
+export const shopsFor = (s: { shop: string; role: string; all?: boolean }): string[] => {
+  const whole = s.role === 'admin' || s.role === 'coadmin' || s.all === true;
+  if (!whole) return [s.shop];
+  const biz = bizOf(s.shop);
+  return [...new Set([s.shop, ...shopsOfBiz(biz)])];
+};

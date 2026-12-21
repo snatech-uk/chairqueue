@@ -42,7 +42,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
   import { createDesk } from '../lib/desk';
   import { finishAndPay, type Service } from '../lib/paysheet';
   import { signInHtml, wireSignIn } from '../lib/signin';
-  import { shopName } from '../lib/shops';
+  import { shopName, shopsFor } from '../lib/shops';
   import { money, type Sale } from '../lib/sales';
   import { changePassword } from '../lib/cloud';
   import { BARBER_KEY, esc, newId, read, write } from '../lib/store';
@@ -115,7 +115,8 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
     const linked = desk.role() === 'staff' && desk.me()?.b ? desk.me()! : null;
     if (linked && (me.shop !== linked.shop || me.id !== linked.b)) { me = { shop: linked.shop, id: linked.b }; write(BARBER_KEY, me); }
     // Any other staff login (front desk, shop admin) stays at its own shop.
-    const home = desk.role() === 'staff' ? desk.me()?.shop : undefined;
+    const covered = desk.role() === 'staff' && desk.me() ? shopsFor(desk.me()!) : null;
+    const home = covered && !covered.includes(me.shop) ? desk.me()!.shop : undefined;
     if (home && me.shop !== home) { me = { shop: home, id: '' }; write(BARBER_KEY, me); }
     root.dataset.accent = desk.email() ? me.shop : '';
     const b = desk.board(me.shop, now);

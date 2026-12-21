@@ -52,6 +52,17 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     <a class="u-btn" href={`${base}/poster/${s.id}/`}>Door poster</a>
   </div>
   <details class="u-sshop__edit">
+    <summary>Connect the shop’s own website</summary>
+    <p class="u-hint">The shop’s website (built by SNA Tech or anyone else) shows its ChairQueue prices, special dates, notice and live wait by adding this once. Whatever is published in ChairQueue then shows there within a minute, with no rebuild. The website only reads; it can never change anything.</p>
+    <pre class="u-snippet"><code>{`<script src="https://chairqueue.com/embed/chairqueue.js" data-shop="${s.id}" defer></script>
+
+<div data-cq="prices"></div>   <!-- price list -->
+<div data-cq="wait"></div>     <!-- live wait + Join the queue -->
+<p data-cq="notice"></p>       <!-- shop notice -->
+<div data-cq="dates"></div>    <!-- special opening dates -->`}</code></pre>
+    <p class="u-hint"><a class="u-link" href={`${base}/embed/demo.html?shop=${s.id}`}>See an example website using it</a></p>
+  </details>
+  <details class="u-sshop__edit">
     <summary>Features, offers and details</summary>
     <form class="u-join__form" data-details={s.id} novalidate>
       <fieldset class="u-sshop__set">

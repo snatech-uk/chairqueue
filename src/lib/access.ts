@@ -10,7 +10,7 @@
 //   owner         the shop owner (made by the super admin after the partner agreement)
 //   super         the super admin (SNA Tech): every shop
 import type { Perm, StaffInfo } from './cloud';
-import { shopName } from './shops';
+import { bizOf, business, shopName, shopsOfBiz } from './shops';
 
 export type Kind = 'guest' | 'customer' | 'barber' | 'desk' | 'staff' | 'coadmin' | 'owner' | 'super';
 export type Access = {
@@ -21,6 +21,7 @@ export type Access = {
   shop: string;        // the staff login's shop ('' for customers and the super admin)
   perms: Perm[];       // what a staff login may do at its shop (all of them for the super admin)
   b: string;           // a barber's profile at the shop, if any
+  all?: boolean;       // works at every shop of its business (shop owner, co-admins, or given all branches)
 };
 export const GUEST: Access = { kind: 'guest', uid: '', email: '', name: '', shop: '', perms: [], b: '' };
 const ALL: Perm[] = ['queue', 'chair', 'reports', 'team', 'settings', 'prices'];
@@ -49,14 +50,16 @@ export function accessOf(a: { uid: string; email: string; name: string } | null,
   if (who?.role === 'staff' && who.staff) {
     const s = who.staff;
     const kind: Kind = s.role === 'admin' ? 'owner' : s.role;
-    return { kind, uid: a.uid, email: a.email, name: nm(s.name || a.name), shop: s.shop, perms: s.perms, b: s.b };
+    return { kind, uid: a.uid, email: a.email, name: nm(s.name || a.name), shop: s.shop, perms: s.perms, b: s.b, all: s.role === 'admin' || s.role === 'coadmin' || s.all === true };
   }
   return { kind: 'customer', uid: a.uid, email: a.email, name: nm(customerName || a.name), shop: '', perms: [], b: '' };
 }
 
 export const isStaff = (x: Access) => x.kind !== 'guest' && x.kind !== 'customer';
 export const can = (x: Access, p: Perm) => x.perms.includes(p);
-export const roleLine = (x: Access) => x.kind === 'super' ? 'Super admin · every shop' : isStaff(x) ? `${ROLE_LABEL[x.kind]} · ${shopName(x.shop)}` : ROLE_LABEL[x.kind];
+// A login with every shop of its business is shown with the business's name once it has more than one shop.
+const placeOf = (x: Access) => (x.all && shopsOfBiz(bizOf(x.shop)).length > 1 ? business(bizOf(x.shop)).name : shopName(x.shop));
+export const roleLine = (x: Access) => x.kind === 'super' ? 'Super admin · every shop' : isStaff(x) ? `${ROLE_LABEL[x.kind]} · ${placeOf(x)}` : ROLE_LABEL[x.kind];
 
 export type Link = { id: string; href: string; label: string };
 // The main navigation for this person, in the order they use it.

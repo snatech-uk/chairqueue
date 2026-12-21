@@ -56,7 +56,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   import { parseVisit, validOverride, type HoursOverride } from '../lib/visit';
   import * as cloud from '../lib/cloud';
   import { CONNECTED } from '../lib/store';
-  import { knownShopIds, shopInfo, startShops } from '../lib/shops';
+  import { business, knownShopIds, shopInfo, shopsFor, shopsOfBiz, startShops } from '../lib/shops';
   import { signInHtml, wireSignIn } from '../lib/signin';
 
   const connected = CONNECTED;
@@ -71,6 +71,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   let target = new URLSearchParams(location.search).get('shop') ?? '';
   const isTemplate = () => target === TEMPLATE;
   const visitKey = () => `hb-visit-v1:${target}`;
+  let sharedBiz = ''; // set while the shop being edited uses its business's shared price list
 
   const root = document.getElementById('editor')!;
   const status = document.getElementById('status')!;
@@ -265,6 +266,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     try {
       if (shop === TEMPLATE) await cloud.saveTemplate(out);
       else {
+        if (sharedBiz) await cloud.saveBizMenu(sharedBiz, out);
         await cloud.saveShopMenu(shop, out, nextVisit);
         // Hampton's own website may still read the list from before; keep it in step.
         if (shop === LEGACY_SHOP) await cloud.saveLegacyMenu(out, nextVisit).catch(() => { /* the shop's own list is what ChairQueue uses */ });
@@ -291,6 +293,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   // The super admin may open any shop's list and the template; a shop's own login only its shop's.
   let superAdmin = false;
   let myShop = '';
+  let myShops: string[] = [];
   const drawAccount = (msg = '') => {
     const note = msg ? `<p class="acct__msg" role="alert">${esc(msg)}</p>` : '';
     if (!connected) account.innerHTML = '<p><strong>Not connected.</strong> This copy of the site has no Firebase settings, so drafts stay on this device and cannot be published.</p>';
@@ -302,7 +305,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     const open = Boolean(user) && allowed === true;
     main.classList.toggle('is-out', !open);
     document.querySelector<HTMLElement>('.adm__body')!.querySelectorAll<HTMLElement>('.adm__pub, .adm__note, #editor, section.cat, .adm__foot, .adm__intro').forEach((el) => { el.hidden = !open; });
-    document.querySelector<HTMLElement>('[data-pick]')!.hidden = !(open && superAdmin);
+    document.querySelector<HTMLElement>('[data-pick]')!.hidden = !(open && (superAdmin || myShops.length > 1));
     if (open) document.querySelector<HTMLElement>('section.cat[aria-labelledby="visit-settings-title"]')!.hidden = isTemplate();
     refresh();
   };
@@ -329,16 +332,23 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     document.querySelector<HTMLElement>('[data-see]')!.hidden = isTemplate();
     drawAccount(); // the template has no special dates or notice
     status.textContent = 'Loading…';
-    let from: 'shop' | 'legacy' | 'template' = 'shop';
+    let from: 'shop' | 'business' | 'legacy' | 'template' = 'shop';
     let publishedTemplate = true;
+    sharedBiz = '';
     if (isTemplate()) {
       const t = await fetchTemplate();
       live = t.menu; liveVisit = parseVisit(); publishedTemplate = t.published;
     } else {
       const m = await fetchShopMenu(target);
       live = m.menu.length ? m.menu : clone(defaults); liveVisit = m.visit; from = m.from;
+      if (m.shared) sharedBiz = m.biz;
     }
     if (mine !== turn) return;
+    // A business that chose one price list for all its shops: this list is that shared one.
+    if (sharedBiz) {
+      const others = shopsOfBiz(sharedBiz).filter((id) => id !== target).map((id) => shopInfo(id).name);
+      introEl.textContent = `${business(sharedBiz).name} uses one price list at all its shops${others.length ? ` (also ${others.join(', ')})` : ''}. Changing it here changes it everywhere. Special dates and the notice are ${name}’s own.`;
+    }
     let draft: Category[] | null = null;
     let visitDraft: string | null = null;
     try { const s = localStorage.getItem(draftKey(target)); if (s) draft = JSON.parse(s); visitDraft = isTemplate() ? null : localStorage.getItem(visitKey()); } catch { /* ignore a broken draft */ }
@@ -358,6 +368,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     refresh();
     status.textContent = draft || visitDraft ? 'You have an unpublished draft on this device.'
       : isTemplate() ? (publishedTemplate ? 'Showing the published template.' : 'Showing the built-in template. Publish it to make it yours.')
+      : from === 'business' ? `Showing ${business(sharedBiz).name}’s shared price list.`
       : from === 'template' ? `${name} has not published its own list yet, so it uses the default template. Change it and publish.`
       : 'Showing the published prices.';
   };
@@ -367,7 +378,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   // Shops added since this copy of the site was built still appear in the picker.
   startShops();
   const addShopOptions = () => {
-    for (const id of knownShopIds()) if (![...picker.options].some((o) => o.value === id)) picker.add(new Option(shopInfo(id).name, id));
+    for (const id of knownShopIds()) if ((superAdmin || myShops.includes(id) || allowed === null) && ![...picker.options].some((o) => o.value === id)) picker.add(new Option(shopInfo(id).name, id));
   };
   document.addEventListener('hb-shops', addShopOptions);
   addShopOptions();
@@ -379,11 +390,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     if (user?.uid !== a.uid) return;
     superAdmin = who.role === 'owner';
     myShop = who.role === 'staff' && who.staff?.perms.includes('prices') ? who.staff.shop : '';
+    myShops = myShop && who.staff ? shopsFor(who.staff) : [];
     allowed = superAdmin || Boolean(myShop);
+    // A shop's login picks among its own business's shops only (when it has more than one).
+    if (!superAdmin) [...picker.options].forEach((o) => { if (!myShops.includes(o.value)) o.remove(); });
     drawAccount();
     if (!allowed) return;
     // A shop's login always works on its own shop's list, whatever the address says.
-    const wanted = superAdmin ? (target === TEMPLATE || knownShopIds().includes(target) || [...picker.options].some((o) => o.value === target) ? target : (JSON.parse(main.dataset.shops ?? '[]')[0] ?? TEMPLATE)) : myShop;
+    const wanted = superAdmin ? (target === TEMPLATE || knownShopIds().includes(target) || [...picker.options].some((o) => o.value === target) ? target : (JSON.parse(main.dataset.shops ?? '[]')[0] ?? TEMPLATE)) : (myShops.includes(target) ? target : myShop);
     open(wanted || TEMPLATE);
   });
   else drawAccount();

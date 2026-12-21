@@ -52,7 +52,15 @@ service cloud.firestore {
         : d.role == 'desk' ? ['queue', 'settings']
         : d.get('perms', []);
     }
-    function staffCan(shop, p) { return isStaff() && myStaff().shop == shop && p in permsOf(myStaff()); }
+    // Businesses: each shop owner's company, with one or more shops (branches). Everything a
+    // business has is sealed off from every other business: a staff login only ever reaches the
+    // shops of its own business. A shop from before businesses existed is a business of its own.
+    function bizOf(shop) { return shopData(shop).get('biz', shop); }
+    // The shops a staff login works at: its own shop; and every shop of its business for the shop
+    // owner, co-admins, and logins given all branches ('all').
+    function wholeBiz(d) { return d.role in ['admin', 'coadmin'] || d.get('all', false) == true; }
+    function covers(d, shop) { return d.shop == shop || (wholeBiz(d) && bizOf(shop) == bizOf(d.shop)); }
+    function staffCan(shop, p) { return isStaff() && covers(myStaff(), shop) && p in permsOf(myStaff()); }
     // Works the shop's queue (the desk or a barber's chair). Every staff login has had this so
     // far; a custom login needs the queue or chair permission.
     function worksAt(shop) {
@@ -375,6 +383,28 @@ service cloud.firestore {
       }
     }
 
+    // A business (a shop owner's company). Its name is public (it goes on its shops' pages). Only
+    // the super admin creates and renames businesses. `prices` is 'shared' when every shop of the
+    // business uses one price list, or 'shop' when each shop has its own.
+    match /businesses/{biz} {
+      allow read: if true;
+      allow create, update: if isOwner()
+        && biz.size() >= 3 && biz.size() <= 40 && biz.matches('^[a-z0-9]+(-[a-z0-9]+)*$')
+        && request.resource.data.keys().hasOnly(['name', 'prices', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && request.resource.data.get('prices', 'shop') in ['shop', 'shared']
+        && request.resource.data.updatedAt is int;
+      allow delete: if false;
+    }
+    // The one price list a business uses at all its shops, when it chose shared prices. Changed by
+    // the super admin, or anyone at the business with the prices permission for all its branches.
+    match /bizMenus/{biz} {
+      allow read: if true;
+      allow write: if exists(/databases/$(database)/documents/businesses/$(biz))
+        && (isAdmin() || (isStaff() && wholeBiz(myStaff()) && bizOf(myStaff().shop) == biz && 'prices' in permsOf(myStaff())))
+        && validMenu();
+    }
+
     // Who owns the price list. The first signed-in person to publish creates this record
     // and becomes the owner. After that it cannot be replaced or deleted.
     match /site/owner {
@@ -399,8 +429,10 @@ service cloud.firestore {
       // partner agreement. Nobody can change their own login.
       function full(d) { return d.role in ['admin', 'coadmin']; }
       function manages(d) {
-        return isStaff() && d.shop == myStaff().shop && staffCan(d.shop, 'team')
+        return isStaff() && staffCan(d.shop, 'team')
           && d.role in ['coadmin', 'barber', 'desk', 'staff']
+          // A login for all branches can only be given by someone who has all branches.
+          && (!wholeBiz(d) || wholeBiz(myStaff()))
           && (full(myStaff())
             || (d.role == 'staff' && d.get('perms', []).toSet().difference(permsOf(myStaff()).toSet()).size() == 0)
             || (d.role != 'coadmin' && d.role != 'staff' && permsOf(d).toSet().difference(permsOf(myStaff()).toSet()).size() == 0));
@@ -415,7 +447,10 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/agreements/$(d.agreement)).data.signed.uid == uid;
       }
       function validStaff() {
-        return request.resource.data.keys().hasOnly(['email', 'name', 'shop', 'b', 'role', 'at', 'agreement', 'perms'])
+        return request.resource.data.keys().hasOnly(['email', 'name', 'shop', 'b', 'role', 'at', 'agreement', 'perms', 'biz', 'all'])
+          && request.resource.data.get('all', false) is bool
+          // The business is always the shop's own business: nobody can file a login under another.
+          && request.resource.data.get('biz', bizOf(request.resource.data.shop)) == bizOf(request.resource.data.shop)
           && request.resource.data.email is string && request.resource.data.email.size() <= 120
           && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 30
           && isShop(request.resource.data.shop)
@@ -427,8 +462,9 @@ service cloud.firestore {
           && (request.resource.data.role != 'staff' || request.resource.data.get('perms', []).size() >= 1)
           && request.resource.data.at is int;
       }
-      allow get: if request.auth != null && (request.auth.uid == uid || isOwner() || (isStaff() && resource.data.shop == myStaff().shop && staffCan(resource.data.shop, 'team')));
-      allow list: if isOwner() || (isStaff() && resource.data.shop == myStaff().shop && staffCan(resource.data.shop, 'team'));
+      allow get: if request.auth != null && (request.auth.uid == uid || isOwner() || staffCan(resource.data.shop, 'team'));
+      // A shop's team (by shop), or the whole business's (by business, for the shop owner and co-admins).
+      allow list: if isOwner() || staffCan(resource.data.shop, 'team');
       allow create: if uid != request.auth.uid && validStaff()
         && ((isOwner() && (request.resource.data.role != 'admin' || signedOwner(request.resource.data))) || manages(request.resource.data));
       allow update: if uid != request.auth.uid && validStaff()
@@ -448,7 +484,10 @@ service cloud.firestore {
       // short, lower case, letters, numbers and dashes, and it can never be renamed.
       allow create, update: if isOwner()
         && (shop in ['hampton-vale', 'kings', 'rivergate'] || (shop.size() >= 3 && shop.size() <= 30 && shop.matches('^[a-z0-9]+(-[a-z0-9]+)*$')))
-        && request.resource.data.keys().hasOnly(['name', 'area', 'place', 'phone', 'hours', 'directionsUrl', 'website', 'offer', 'tryOn', 'tryCap', 'loyalty', 'status', 'queue', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'area', 'place', 'phone', 'hours', 'directionsUrl', 'website', 'offer', 'tryOn', 'tryCap', 'loyalty', 'status', 'queue', 'createdAt', 'updatedAt', 'biz'])
+        // The business it belongs to must exist. A shop never moves to another business once it has one.
+        && (!('biz' in request.resource.data) || exists(/databases/$(database)/documents/businesses/$(request.resource.data.biz)))
+        && (resource == null || !('biz' in resource.data) || request.resource.data.get('biz', '') == resource.data.biz)
         // Being set up, live, or paused; and whether customers can join the queue from their phone.
         && request.resource.data.get('status', 'live') in ['setup', 'live', 'paused']
         && request.resource.data.get('queue', 1) in [0, 1]

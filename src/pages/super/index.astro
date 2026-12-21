@@ -21,10 +21,23 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       <section class="u-acct" data-account aria-label="Your account"></section>
 
       <div class="u-super" data-body hidden>
+        <details class="u-panel u-sshop u-sshop--new" data-new-biz>
+          <summary><h2>Add a new business</h2><span class="u-btn u-btn--sm" aria-hidden="true">Open</span></summary>
+          <p class="u-hint">A business is one shop owner’s company. It can have one shop or many. Everything it has (prices, team, takings, customers who visited it) is sealed off from every other business. Add the business first, then add its shops.</p>
+          <form class="u-join__form" data-add-biz novalidate>
+            <label class="u-field">Business name <input class="u-input" name="name" maxlength="60" required placeholder="e.g. Kings Barbers Ltd" /></label>
+            <label class="u-field">Short id <input class="u-input" name="id" maxlength="40" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="kings-barbers" required /></label>
+            <p class="u-hint">Lower-case letters, numbers and dashes. Only used inside ChairQueue.</p>
+            <label class="u-field">Prices <select class="u-input" name="prices"><option value="shop">Each shop has its own price list</option><option value="shared">One price list for all its shops</option></select></label>
+            <p class="u-msg" data-biz-msg role="status" hidden></p>
+            <button type="submit" class="u-btn u-btn--primary">Add this business</button>
+          </form>
+        </details>
         <details class="u-panel u-sshop u-sshop--new" data-new-shop>
           <summary><h2>Add a new shop</h2><span class="u-btn u-btn--sm" aria-hidden="true">Open</span></summary>
-          <p class="u-hint">Step 1 of getting a new partner on ChairQueue. Add the shop here; it starts as “being set up”, so customers cannot join it yet. Then send its owner the partner agreement. Once they have signed and you have countersigned, make them the shop owner here, choose the shop’s features and offers, and make it live. The shop owner then adds their own barbers.</p>
+          <p class="u-hint">Step 1 of getting a new partner on ChairQueue (after adding their business). Add the shop here; it starts as “being set up”, so customers cannot join it yet. Then send its owner the partner agreement. Once they have signed and you have countersigned, make them the shop owner here, choose the shop’s features and offers, and make it live. The shop owner then adds their own barbers.</p>
           <form class="u-join__form" data-add-shop novalidate>
+            <label class="u-field">Business it belongs to <select class="u-input" name="biz" data-biz-pick required><option value="">Choose a business</option></select></label>
             <label class="u-field">Shop name <input class="u-input" name="name" maxlength="40" required placeholder="e.g. Kings Barbers" /></label>
             <label class="u-field">Area <input class="u-input" name="area" maxlength="40" placeholder="e.g. Orton" /></label>
             <label class="u-field">Web address <span class="u-sshop__id"><span>chairqueue.com/queue/</span><input class="u-input" name="id" maxlength="30" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="kings-orton" required /></span></label>
@@ -54,10 +67,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 <script>
   import { boardView, londonDay, openToday, type Board } from '../../lib/board';
-  import { CONNECTED, esc } from '../../lib/store';
+  import { CONNECTED, emulatorPorts, esc, useEmulator } from '../../lib/store';
   import { money } from '../../lib/sales';
   import { signInHtml, wireSignIn } from '../../lib/signin';
-  import { shopInfo, rememberShop, knownShopIds, paintShops, type ShopInfo } from '../../lib/shops';
+  import { shopInfo, rememberShop, knownShopIds, paintShops, bizOf, business, businessIds, rememberBusiness, type ShopInfo } from '../../lib/shops';
   import { PICTURE_USD } from '../../lib/tryon';
   import { mountGuide } from '../../lib/guide';
   import { trackForm } from '../../lib/dirty';
@@ -178,8 +191,44 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     }
   }
 
+  // ---------- businesses: the shop cards grouped under each business ----------
+  const bizPick = $<HTMLSelectElement>('[data-biz-pick]');
+  const groupCards = () => {
+    const order = businessIds().sort((x, y) => business(x).name.localeCompare(business(y).name));
+    for (const biz of order) {
+      let sec = cards.querySelector<HTMLElement>(`:scope > [data-biz="${CSS.escape(biz)}"]`);
+      if (!sec) {
+        sec = document.createElement('section');
+        sec.className = 'u-biz';
+        sec.dataset.biz = biz;
+        sec.innerHTML = `<header class="u-biz__head"><div><small>Business</small><h2 data-biz-name></h2><p class="u-hint" data-biz-line></p></div>
+          <details class="u-biz__edit"><summary class="u-btn u-btn--sm">Business settings</summary>
+            <form class="u-join__form" data-biz-form novalidate>
+              <label class="u-field">Business name <input class="u-input" name="name" maxlength="60" required /></label>
+              <label class="u-field">Prices <select class="u-input" name="prices"><option value="shop">Each shop has its own price list</option><option value="shared">One price list for all its shops</option></select></label>
+              <p class="u-msg" data-biz-form-msg role="status" hidden></p>
+              <button type="submit" class="u-btn u-btn--primary">Save</button>
+            </form></details></header><div class="u-super__shops" data-biz-shops></div>`;
+        cards.append(sec);
+      }
+      cards.append(sec); // keeps businesses in name order
+      const b = business(biz);
+      const shopsHere = ids.filter((id) => bizOf(id) === biz);
+      say($('[data-biz-name]', sec), b.name);
+      say($('[data-biz-line]', sec), `${shopsHere.length} ${shopsHere.length === 1 ? 'shop' : 'shops'} · ${b.prices === 'shared' ? 'one price list for all its shops' : 'each shop has its own prices'}`);
+      const f = $<HTMLFormElement>('[data-biz-form]', sec);
+      if (!f.contains(document.activeElement)) { $<HTMLInputElement>('input[name=name]', f).value = b.name; $<HTMLSelectElement>('select[name=prices]', f).value = b.prices; }
+      const box = $('[data-biz-shops]', sec);
+      for (const id of shopsHere) { const c = card(id); if (c && c.parentElement !== box) box.append(c); }
+    }
+    cards.querySelectorAll<HTMLElement>(':scope > [data-biz]').forEach((sec) => { sec.hidden = !sec.querySelector('[data-shop]'); if (!order.includes(sec.dataset.biz!)) sec.remove(); });
+    const opts = `<option value="">Choose a business</option>${order.map((biz) => `<option value="${esc(biz)}">${esc(business(biz).name)}</option>`).join('')}`;
+    if (bizPick.dataset.html !== opts) { const v = bizPick.value; bizPick.innerHTML = opts; bizPick.dataset.html = opts; bizPick.value = v; }
+  };
   fillForms();
+  groupCards();
   document.addEventListener('hb-shops', fillForms);
+  document.addEventListener('hb-shops', groupCards);
   // Tapping a feature opens the shop's switches.
   document.addEventListener('click', (e) => {
     const t = (e.target as HTMLElement).closest('[data-edit-feats]');
@@ -324,6 +373,59 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       location.href = c.view.kind === 'customer' ? `${base}/queue/${encodeURIComponent(vaShop.value)}/${emu ? `?${emu}` : ''}` : homeOf(x).href;
     });
 
+    // ---------- businesses ----------
+    const businessExists = async (biz: string) => {
+      const project = import.meta.env.PUBLIC_FB_PROJECT_ID;
+      const host = useEmulator() ? `http://127.0.0.1:${emulatorPorts().fs}` : 'https://firestore.googleapis.com';
+      try { return (await fetch(`${host}/v1/projects/${project}/databases/(default)/documents/businesses/${encodeURIComponent(biz)}`)).ok; } catch { return false; }
+    };
+    const bizForm = $<HTMLFormElement>('[data-add-biz]');
+    const bizMsg = $('[data-biz-msg]');
+    const bizId = $<HTMLInputElement>('input[name=id]', bizForm);
+    let bizTyped = false;
+    bizId.addEventListener('input', () => { bizTyped = true; });
+    bizForm.addEventListener('input', (e) => { if (!bizTyped && (e.target as HTMLInputElement).name === 'name') bizId.value = slug(String(new FormData(bizForm).get('name') ?? '')); });
+    bizForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(bizForm);
+      const name = String(f.get('name') ?? '').trim(), id = String(f.get('id') ?? '').trim().toLowerCase();
+      const prices = f.get('prices') === 'shared' ? 'shared' : 'shop';
+      const tell = (t: string) => { bizMsg.textContent = t; bizMsg.hidden = !t; };
+      if (!name) return tell('The business needs a name.');
+      if (id.length < 3 || id.length > 40 || !api.SHOP_ID.test(id)) return tell('The id needs 3 to 40 lower-case letters, numbers and dashes.');
+      if (businessIds().includes(id)) return tell('There is already a business with that id. Pick another.');
+      tell('Adding…');
+      try {
+        await api.saveBusiness(id, { name, prices }, true);
+        rememberBusiness(id, { name, prices });
+        bizForm.reset(); bizTyped = false;
+        bizPick.value = id;
+        tell(`Added ${name}. Now add its first shop below.`);
+        $<HTMLDetailsElement>('[data-new-shop]').open = true;
+      } catch (err) {
+        tell((err as { code?: string }).code === 'biz-taken' ? 'There is already a business with that id. Pick another.' : api.denied(err) ? 'Only the super admin can add a business.' : 'Could not add the business. Check the connection and try again.');
+      }
+    });
+    cards.addEventListener('submit', async (e) => {
+      const f = (e.target as HTMLElement).closest<HTMLFormElement>('[data-biz-form]');
+      if (!f) return;
+      e.preventDefault();
+      const biz = f.closest<HTMLElement>('[data-biz]')!.dataset.biz!;
+      const d = new FormData(f);
+      const b = { name: String(d.get('name') ?? '').trim(), prices: (d.get('prices') === 'shared' ? 'shared' : 'shop') as 'shop' | 'shared' };
+      const msg = $('[data-biz-form-msg]', f);
+      const tell = (t: string) => { msg.textContent = t; msg.hidden = !t; };
+      if (!b.name) return tell('The business needs a name.');
+      try {
+        const isNew = !(await businessExists(biz));
+        await api.saveBusiness(biz, b, isNew);
+        // A shop from before businesses (its own business, same id) is now filed under it.
+        if (isNew && ids.includes(biz)) await api.setShopBusiness(biz, biz).catch(() => { /* already filed */ });
+        rememberBusiness(biz, b);
+        tell(b.prices === 'shared' ? 'Saved. All its shops now use one price list: edit it from any of its shops’ Prices.' : 'Saved.');
+      } catch (err) { tell(api.denied(err) ? 'Only the super admin can change a business.' : 'Could not save. Check the connection and try again.'); }
+    });
+
     // ---------- adding a shop ----------
     const addForm = $<HTMLFormElement>('[data-add-shop]');
     const addMsg = $('[data-add-msg]');
@@ -344,16 +446,21 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       const g = (k: string) => String(f.get(k) ?? '').trim();
       const id = g('id').toLowerCase();
       const tell = (t: string) => { addMsg.textContent = t; addMsg.hidden = !t; };
+      const biz = g('biz');
+      if (!biz) return tell('Choose the business this shop belongs to. Add the business first if it is new.');
       if (!g('name')) return tell('The shop needs a name.');
       if (id.length < 3 || id.length > 30 || !api.SHOP_ID.test(id)) return tell('The web address needs 3 to 30 lower-case letters, numbers and dashes, such as kings-orton.');
       if (ids.includes(id) || knownShopIds().includes(id)) return tell('There is already a shop with that web address. Pick another.');
       tell('Adding…');
       try {
         const d = { name: g('name'), area: g('area'), place: g('place'), phone: g('phone'), hours: g('hours') };
-        await api.createShop(id, d);
+        // Hampton and other shops from before businesses are a business of their own (their own id):
+        // a shop added to one of those first gives the older shop its business record.
+        if (!(await businessExists(biz))) { await api.saveBusiness(biz, { name: business(biz).name, prices: 'shop' }, true); await api.setShopBusiness(biz, biz).catch(() => { /* not a shop */ }); }
+        await api.createShop(id, d, biz);
         // The new shop gets its own copy of the default price list, which it then changes as it likes.
         await api.saveShopMenu(id, (await fetchTemplate()).menu).catch(() => { /* it shows the template until it publishes its own */ });
-        const info: ShopInfo = { ...d, directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1 };
+        const info: ShopInfo = { ...d, directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1, biz };
         rememberShop(id, info);
         addForm.reset();
         idTyped = false;
@@ -402,7 +509,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       if (d.tryCap < 0 || d.tryCap > 5000) return 'The monthly limit must be between 0 and 5000 pictures.';
       const was = shopInfo(id);
       if (d.status !== was.status && d.status !== 'live' && !confirm(d.status === 'paused' ? `Pause ${d.name}? Customers will not see it and cannot join its queue.` : `Put ${d.name} back to "being set up"? Customers cannot join its queue.`)) return 'Not published.';
-      try { await api.saveShopDetails(id, d); rememberShop(id, d); return ''; }
+      try { await api.saveShopDetails(id, d); rememberShop(id, { ...d, biz: was.biz }); return ''; }
       catch (err) { return api.denied(err) ? 'Only the super admin can change a shop.' : 'Could not publish. Check the connection and try again.'; }
     };
     setInterval(paint, 30_000);
@@ -438,6 +545,18 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   .u-sshop__edit[open] summary { color: var(--text); margin-bottom: .6rem; }
   [data-super] .u-brand i { font-size: 1.1rem; }
   .u-viewas { display: grid; gap: .7rem; }
+  .u-biz { display: grid; gap: .8rem; }
+  .u-snippet { overflow-x: auto; margin: .6rem 0; padding: .8rem 1rem; border-radius: 10px; background: #111214; color: #ececed; font-size: .78rem; line-height: 1.5; white-space: pre; }
+  .u-biz + .u-biz { margin-top: 1rem; }
+  .u-biz__head { display: flex; justify-content: space-between; align-items: flex-start; gap: .8rem 1.2rem; flex-wrap: wrap; padding-bottom: .6rem; border-bottom: 2px solid var(--ink, #111214); }
+  .u-biz__head small { font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .u-biz__head h2 { font: 800 1.6rem/1.1 var(--display); letter-spacing: -.03em; }
+  .u-biz__edit { min-width: min(100%, 20rem); }
+  .u-biz__edit summary { list-style: none; cursor: pointer; display: inline-flex; }
+  .u-biz__edit summary::-webkit-details-marker { display: none; }
+  .u-biz__edit[open] { padding: .8rem; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); }
+  .u-biz__edit[open] summary { margin-bottom: .6rem; }
+  .u-biz[hidden] { display: none !important; }
   .u-viewas__who { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); }
   .u-viewas__btn { display: grid; justify-items: start; gap: .15rem; height: auto; min-height: 3.4rem; padding: .6rem .8rem; text-align: left; white-space: normal; }
   .u-viewas__btn small { font-weight: 500; color: var(--muted); font-size: .8rem; line-height: 1.35; }

@@ -281,7 +281,9 @@ export async function amOwner(): Promise<boolean> {
 export type StaffRole = 'admin' | 'coadmin' | 'barber' | 'desk' | 'staff';
 export type Perm = 'queue' | 'chair' | 'reports' | 'team' | 'settings' | 'prices';
 export const PERMS: Perm[] = ['queue', 'chair', 'reports', 'team', 'settings', 'prices'];
-export type StaffInfo = { uid: string; email: string; name: string; shop: string; b: string; role: StaffRole; perms: Perm[]; at: number; agreement?: string };
+// `shop` is the login's home shop. `all` gives a login every shop of its business (the shop owner
+// and co-admins always have them all).
+export type StaffInfo = { uid: string; email: string; name: string; shop: string; b: string; role: StaffRole; perms: Perm[]; at: number; agreement?: string; all?: boolean };
 export type Role = 'owner' | 'staff' | 'new' | 'none';
 // The same sets as the database rules (permsOf in firestore.rules).
 export const permsOf = (role: StaffRole, perms: Perm[] = []): Perm[] => role === 'admin' || role === 'coadmin' ? [...PERMS]
@@ -289,7 +291,7 @@ export const permsOf = (role: StaffRole, perms: Perm[] = []): Perm[] => role ===
 const ROLES: StaffRole[] = ['admin', 'coadmin', 'barber', 'desk', 'staff'];
 const staffOf = (uid: string, d: Record<string, unknown>): StaffInfo => {
   const role = ROLES.includes(d.role as StaffRole) ? d.role as StaffRole : 'desk';
-  return { uid, email: String(d.email ?? ''), name: String(d.name ?? ''), shop: String(d.shop ?? ''), b: String(d.b ?? ''), role, perms: permsOf(role, Array.isArray(d.perms) ? d.perms as Perm[] : []), at: Number(d.at ?? 0), ...(d.agreement ? { agreement: String(d.agreement) } : {}) };
+  return { uid, email: String(d.email ?? ''), name: String(d.name ?? ''), shop: String(d.shop ?? ''), b: String(d.b ?? ''), role, perms: permsOf(role, Array.isArray(d.perms) ? d.perms as Perm[] : []), at: Number(d.at ?? 0), ...(d.agreement ? { agreement: String(d.agreement) } : {}), ...(d.all === true ? { all: true } : {}) };
 };
 // What the signed-in account really is: the owner (super admin), a staff login the owner
 // added, the first login on a site nobody owns yet ('new'), or an account that has not been
@@ -346,6 +348,8 @@ export async function whoAmI(): Promise<{ role: Role; staff: StaffInfo | null }>
   if (v.kind === 'customer') return { role: 'none', staff: null };
   return { role: 'staff', staff: v.staff };
 }
+// Whether a login works at every shop of its business (owner, co-admins, or given all branches).
+export const wholeBiz = (s: StaffInfo) => s.role === 'admin' || s.role === 'coadmin' || s.all === true;
 // Every staff login (the super admin), or one shop's whole team (anyone there with the team permission).
 export async function listStaff(shop?: string): Promise<StaffInfo[]> {
   const all = collection(fb().db, 'staff');
@@ -355,10 +359,10 @@ export async function listStaff(shop?: string): Promise<StaffInfo[]> {
   return out.sort((x, y) => (x.role === 'admin' ? -1 : y.role === 'admin' ? 1 : x.name.localeCompare(y.name)));
 }
 // What is saved for a login: the fixed roles keep no list; a custom login keeps its own.
-const access = (role: StaffRole, perms: Perm[], b: string) => ({ role, b: permsOf(role, perms).includes('chair') ? b : '', ...(role === 'staff' ? { perms: permsOf('staff', perms) } : {}) });
+const access = (role: StaffRole, perms: Perm[], b: string, all = false) => ({ role, b: permsOf(role, perms).includes('chair') ? b : '', ...(role === 'staff' ? { perms: permsOf('staff', perms) } : {}), ...(all && role !== 'coadmin' ? { all: true } : {}) });
 // The shop makes a login for a barber, the front desk, a co-admin or a custom role. The new
 // account is created on a second, temporary connection, so the person making it stays signed in.
-export async function createStaffLogin(input: { email: string; password: string; name: string; shop: string; b: string; role: Exclude<StaffRole, 'admin'>; perms?: Perm[] }): Promise<StaffInfo> {
+export async function createStaffLogin(input: { email: string; password: string; name: string; shop: string; b: string; role: Exclude<StaffRole, 'admin'>; perms?: Perm[]; all?: boolean }): Promise<StaffInfo> {
   const { auth, db } = fb();
   const second = initializeApp(cfg, `staff-maker-${Date.now()}`);
   try {
@@ -374,7 +378,7 @@ export async function createStaffLogin(input: { email: string; password: string;
     }
     await signOut(a2);
     if (uid === auth.currentUser?.uid) throw Object.assign(new Error('own'), { code: 'own-login' });
-    const info = { email: input.email.slice(0, 120), name: input.name.trim().slice(0, 30), shop: input.shop, at: Date.now(), ...access(input.role, input.perms ?? [], input.b) };
+    const info = { email: input.email.slice(0, 120), name: input.name.trim().slice(0, 30), shop: input.shop, at: Date.now(), ...access(input.role, input.perms ?? [], input.b, input.all) };
     await setDoc(doc(db, 'staff', uid), info);
     return staffOf(uid, info);
   } finally {
@@ -382,8 +386,8 @@ export async function createStaffLogin(input: { email: string; password: string;
   }
 }
 // Changes what an existing login may do (never the shop owner's: the database refuses that).
-export async function saveStaffAccess(l: StaffInfo, role: Exclude<StaffRole, 'admin'>, perms: Perm[], b: string): Promise<StaffInfo> {
-  const info = { email: l.email, name: l.name, shop: l.shop, at: l.at, ...access(role, perms, b) };
+export async function saveStaffAccess(l: StaffInfo, role: Exclude<StaffRole, 'admin'>, perms: Perm[], b: string, all = false, shop = l.shop): Promise<StaffInfo> {
+  const info = { email: l.email, name: l.name, shop, at: l.at, ...access(role, perms, b, all) };
   await setDoc(doc(fb().db, 'staff', l.uid), info);
   return staffOf(l.uid, info);
 }
@@ -534,7 +538,10 @@ export async function deleteMine(shops: string[]): Promise<void> {
 export async function moneyShops(all: string[]): Promise<string[]> {
   const who = await whoAmI();
   if (who.role === 'owner') return all;
-  return who.role === 'staff' && who.staff?.perms.includes('reports') ? all.filter((s) => s === who.staff!.shop) : [];
+  if (who.role !== 'staff' || !who.staff?.perms.includes('reports')) return [];
+  const { shopsFor } = await import('./shops');
+  const mine = shopsFor(who.staff);
+  return all.filter((s) => mine.includes(s));
 }
 export type ShopDetails = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: 'setup' | 'live' | 'paused'; queue: number; area: string; website: string };
 const within = (x: number, max: number) => Math.min(max, Math.max(0, Math.round(x) || 0));
@@ -546,13 +553,22 @@ export const saveShopDetails = (shop: string, d: ShopDetails) => setDoc(doc(fb()
 // agreement, then gets their login, and customers can join only once the shop is made live.
 // `id` becomes its web address (chairqueue.com/queue/<id>/) and can never change.
 export const SHOP_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-export async function createShop(id: string, d: Pick<ShopDetails, 'name' | 'area' | 'place' | 'phone' | 'hours'>): Promise<void> {
+// A business: one shop owner's company, with one or more shops. Everything it has is sealed off
+// from every other business by the database rules. Only the super admin adds or renames one.
+export async function saveBusiness(id: string, b: { name: string; prices: 'shop' | 'shared' }, isNew = false): Promise<void> {
+  const ref = doc(fb().db, 'businesses', id);
+  if (isNew && (await getDoc(ref)).exists()) throw Object.assign(new Error('taken'), { code: 'biz-taken' });
+  await setDoc(ref, { name: b.name.trim().slice(0, 60), prices: b.prices, updatedAt: Date.now(), ...(isNew ? { createdAt: Date.now() } : {}) }, { merge: true });
+}
+// Puts a shop from before businesses existed under a business (once: it never moves again).
+export const setShopBusiness = (shop: string, biz: string) => setDoc(doc(fb().db, 'shops', shop), { biz, updatedAt: Date.now() }, { merge: true });
+export async function createShop(id: string, d: Pick<ShopDetails, 'name' | 'area' | 'place' | 'phone' | 'hours'>, biz = ''): Promise<void> {
   const ref = doc(fb().db, 'shops', id);
   if ((await getDoc(ref)).exists()) throw Object.assign(new Error('taken'), { code: 'shop-taken' });
   const now = Date.now();
   await setDoc(ref, {
     name: d.name.trim().slice(0, 40), area: d.area.trim().slice(0, 40), place: d.place.trim().slice(0, 160), phone: d.phone.trim().slice(0, 24), hours: d.hours.trim().slice(0, 200),
-    directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1, createdAt: now, updatedAt: now,
+    directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1, createdAt: now, updatedAt: now, ...(biz ? { biz } : {}),
   });
 }
 // A shop's own price list (and its special dates and notice). The shop owner, co-admins and
@@ -561,6 +577,8 @@ export async function createShop(id: string, d: Pick<ShopDetails, 'name' | 'area
 export const saveShopMenu = (shop: string, menu: unknown[], visit?: { notice: string; overrides: unknown[] }) => setDoc(doc(fb().db, 'menus', shop), {
   json: JSON.stringify(menu), ...(visit && (visit.notice || visit.overrides.length) ? { visit: JSON.stringify(visit) } : {}), updatedAt: Date.now(),
 });
+// One price list for every shop of a business (when it chose shared prices).
+export const saveBizMenu = (biz: string, menu: unknown[]) => setDoc(doc(fb().db, 'bizMenus', biz), { json: JSON.stringify(menu), updatedAt: Date.now() });
 export const saveTemplate = (menu: unknown[]) => setDoc(doc(fb().db, 'site', 'template'), { json: JSON.stringify(menu), updatedAt: Date.now() });
 // Hampton's list from before every shop had its own: Hampton's own website may still read it.
 export const saveLegacyMenu = (menu: unknown[], visit?: { notice: string; overrides: unknown[] }) => setDoc(doc(fb().db, 'site', 'menu'), {

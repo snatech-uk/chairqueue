@@ -41,17 +41,36 @@ export async function fetchTemplate(): Promise<{ menu: Category[]; published: bo
   const t = await readDoc('site/template');
   return t?.menu.length ? { menu: t.menu, published: true } : { menu: builtIn, published: false };
 }
-// One shop's own price list, special dates and notice. `from` says where it came from:
-// 'shop' (the shop's own list), 'legacy' (Hampton's list from before), or 'template' (the
-// shop has not published its own yet, so it shows the default template).
-export async function fetchShopMenu(shop: string): Promise<Published & { from: 'shop' | 'legacy' | 'template' }> {
-  const own = await readDoc(`menus/${encodeURIComponent(shop)}`);
-  if (own) return { ...own, from: 'shop' };
+// Which business a shop belongs to, and whether that business uses one price list for all its shops.
+async function readFields(path: string): Promise<Record<string, { stringValue?: string }> | null> {
+  if (!PROJECT_ID) return null;
+  try {
+    const r = await fetch(`${host()}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`, { cache: 'no-store' });
+    return r.ok ? ((await r.json())?.fields ?? {}) : null;
+  } catch { return null; }
+}
+export async function priceSource(shop: string): Promise<{ biz: string; shared: boolean }> {
+  const biz = (await readFields(`shops/${encodeURIComponent(shop)}`))?.biz?.stringValue || shop;
+  const shared = (await readFields(`businesses/${encodeURIComponent(biz)}`))?.prices?.stringValue === 'shared';
+  return { biz, shared };
+}
+// One shop's price list, special dates and notice. `from` says where the list came from:
+// 'shop' (the shop's own list), 'business' (one list shared by all the business's shops),
+// 'legacy' (Hampton's list from before), or 'template' (nothing published yet, so the default
+// template). Special dates and the notice are always the shop's own.
+export async function fetchShopMenu(shop: string): Promise<Published & { from: 'shop' | 'business' | 'legacy' | 'template'; biz: string; shared: boolean }> {
+  const [own, src] = await Promise.all([readDoc(`menus/${encodeURIComponent(shop)}`), priceSource(shop)]);
+  const visit = own?.visit ?? parseVisit();
+  if (src.shared) {
+    const all = await readDoc(`bizMenus/${encodeURIComponent(src.biz)}`);
+    if (all?.menu.length) return { menu: all.menu, visit, from: 'business', ...src };
+  }
+  if (own) return { ...own, from: 'shop', ...src };
   if (shop === LEGACY_SHOP) {
     const old = await readDoc('site/menu');
-    if (old?.menu.length) return { ...old, from: 'legacy' };
+    if (old?.menu.length) return { ...old, from: 'legacy', ...src };
   }
-  return { menu: (await fetchTemplate()).menu, visit: parseVisit(), from: 'template' };
+  return { menu: (await fetchTemplate()).menu, visit, from: 'template', ...src };
 }
 
 const esc = (s: unknown) =>

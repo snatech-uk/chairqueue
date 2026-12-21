@@ -7,10 +7,10 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "node scripts/build-embed.mjs && astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "deploy": "astro build && npm run check && gh-pages -d dist --dotfiles --nojekyll",
+    "deploy": "npm run build && npm run check && gh-pages -d dist --dotfiles --nojekyll",
     "check": "node scripts/check-reveals.mjs && node scripts/check-spacing.mjs",
     "test:queue": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"node scripts/test-queue.mjs .check\"",
     "test:board": "node scripts/test-board.mjs",
@@ -29,6 +29,8 @@
     "test:roles": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-roles.mjs .check\"",
     "test:layout": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-layout.mjs .check\"",
     "test:prices": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-shop-prices.mjs .check\"",
+    "test:business": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"node scripts/test-business.mjs\"",
+    "test:business-ui": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-business-ui.mjs .check\"",
     "test:attack": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-attack.mjs\""
   },
   "dependencies": {
