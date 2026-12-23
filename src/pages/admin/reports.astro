@@ -69,6 +69,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
 </Base>
 
 <script>
+  import { giveFile } from '../../lib/app';
   import { barberLabel, londonDay, type Board } from '../../lib/board';
   import { dayLabel, exampleSales, money, pctFor, period, setPct, shiftPeriod, summarize, toCsv, type PayRules, type PeriodKind, type Sale } from '../../lib/sales';
   import { CONNECTED, esc, fetchBoards, localPay, localSales, onDeviceChange, pickBoard, saveLocalPay, saveLocalSale } from '../../lib/store';
@@ -235,9 +236,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
   };
   const download = () => {
     const p = period(kind, anchor);
-    const url = URL.createObjectURL(new Blob([`﻿${toCsv(shown, rules, shopName)}`], { type: 'text/csv;charset=utf-8' }));
-    Object.assign(document.createElement('a'), { href: url, download: `chairqueue-sales-${p.from}${p.to === p.from ? '' : `-to-${p.to}`}.csv` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    giveFile(`chairqueue-sales-${p.from}${p.to === p.from ? '' : `-to-${p.to}`}.csv`, new Blob([`﻿${toCsv(shown, rules, shopName)}`], { type: 'text/csv;charset=utf-8' }));
   };
 
   root.addEventListener('click', (e) => {

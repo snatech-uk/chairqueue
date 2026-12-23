@@ -1,0 +1,74 @@
+---
+// The phone app's first screen: every barber shop taking customers, with its wait right now.
+// Nobody has to sign in to see it. Scan the door code, or tap a shop to see its queue.
+import Base from '../layouts/Base.astro';
+---
+<Base current="home" title="Barber shops · ChairQueue" noindex themeColor="#ffffff">
+  <main id="main" class="ap" data-app-home>
+    <div class="ap__top"><h1>Barber shops</h1><button type="button" class="ap__link" data-near hidden>Nearest first</button></div>
+    <a class="ap__mine" data-mine href="/app/ticket/" hidden><b data-mine-n></b><span><b data-mine-t></b><small data-mine-s></small></span></a>
+    <ul class="ap__shops" data-shops aria-live="polite"></ul>
+    <p class="ap__mut" data-state role="status">Checking the queues…</p>
+    <button type="button" class="cq-btn cq-btn--block" data-app-scan>Scan the code at the shop</button>
+  </main>
+</Base>
+<script>
+  import { boardView, londonDay, placeOf, ord, type Board } from '../lib/board';
+  import { esc, fetchBoards, metresBetween, pickBoard, read, TICKET_KEY, write, type Mine } from '../lib/store';
+  import { knownShopIds, shopInfo } from '../lib/shops';
+  import { locationAllowed, whereAmI } from '../lib/native';
+  import { remembered } from '../lib/access';
+  import { REVIEW_SHOP } from '../data/site';
+  import { notice } from '../lib/app-shell';
+
+  const root = document.querySelector<HTMLElement>('[data-app-home]')!;
+  const $ = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
+  const list = $('[data-shops]'), state = $('[data-state]'), near = $<HTMLButtonElement>('[data-near]');
+  const emu = new URLSearchParams(location.search).has('emulator') ? location.search : '';
+  let boards: Record<string, Board> = {};
+  let loaded = false;
+  // The app stores' reviewers see the made-up shop they test with; nobody else does.
+  const reviewer = remembered()?.email.startsWith('review.') ?? false;
+  let at: { latitude: number; longitude: number } | null = null;
+  const away = (id: string) => { const g = shopInfo(id).geo; return at && g ? metresBetween(at, g) : Infinity; };
+  const far = (m: number) => (m === Infinity ? '' : m < 160 ? 'You are here' : m < 1609 ? `${Math.round(m / 160.9) / 10} miles` : `${(m / 1609).toFixed(m < 16_090 ? 1 : 0)} miles`);
+  const paint = () => {
+    const now = Date.now();
+    const ids = knownShopIds().filter((id) => shopInfo(id).status === 'live' && (id !== REVIEW_SHOP || reviewer));
+    if (at) ids.sort((a, b) => away(a) - away(b));
+    const html = ids.map((id) => {
+      const i = shopInfo(id), p = pickBoard(id, boards[id]), v = boardView(p.board, now);
+      const open = p.source === 'cloud' && p.board.online;
+      const number = /^~?\d/.test(v.headline);
+      const word = !loaded ? '…' : !i.queue ? 'Walk-ins' : p.source !== 'cloud' ? 'Not open yet' : !p.board.online ? 'Closed' : v.headline;
+      const says = !loaded ? 'Checking…' : !i.queue ? 'Takes walk-ins at the desk' : p.source !== 'cloud' ? 'Online queue not started yet' : !p.board.online ? 'Queue closed for now' : v.label;
+      return `<li><a class="ap__shop${open ? '' : ' is-closed'}" data-level="${open ? v.level : 0}" href="/queue/${esc(id)}/${emu}"><b>${esc(i.name)}</b><span class="ap__wait${open && number ? '' : ' is-text'}">${esc(word)}${open && number ? `<small>${esc(v.unit)}</small>` : ''}</span><small>${esc([i.area || i.place, far(away(id))].filter(Boolean).join(' · '))}</small><small class="ap__state">${esc(says)}</small></a></li>`;
+    }).join('');
+    if (list.dataset.html !== html) { list.innerHTML = html; list.dataset.html = html; }
+    state.hidden = loaded && ids.length > 0;
+    state.textContent = loaded ? 'No barber shops are taking customers on ChairQueue right now.' : 'Checking the queues…';
+    near.hidden = Boolean(at) || !ids.some((id) => shopInfo(id).geo);
+    // A ticket held today is the first thing on the screen.
+    const m = read<Mine>(TICKET_KEY), k = m && londonDay(m.at) === londonDay(now) ? pickBoard(m.shop, boards[m.shop]).board.t[m.id] : null;
+    const mine = $<HTMLAnchorElement>('[data-mine]');
+    mine.hidden = !k;
+    if (k && m) {
+      const place = placeOf(boards[m.shop], m.id, now);
+      mine.href = `/queue/${m.shop}/${emu}`;
+      $('[data-mine-n]').textContent = String(k.n);
+      $('[data-mine-t]').textContent = k.s === 'chair' ? 'It’s your turn' : place ? (place.ahead ? `${ord(place.ahead + 1)} in line` : k.s === 'here' ? 'You’re next' : 'First in line') : 'Your ticket';
+      $('[data-mine-s]').textContent = `Your ticket at ${shopInfo(m.shop).name}`;
+    }
+  };
+  const refresh = async () => { const got = await fetchBoards(); if (got) boards = got; loaded = true; paint(); };
+  const locate = async (ask: boolean) => { at = await whereAmI(ask); write('cq-app-near', 1); paint(); };
+  near.addEventListener('click', () => { near.disabled = true; locate(true).catch(() => notice('We couldn’t find where you are. You can still pick a shop from the list.')).finally(() => { near.disabled = false; }); });
+  paint();
+  refresh();
+  // Only when they have chosen "Nearest first" before, and still allow it.
+  if (read('cq-app-near')) locationAllowed().then(async (ok) => { if (ok) await locate(false); }).catch(() => { /* listed as usual */ });
+  document.addEventListener('hb-shops', paint);
+  document.addEventListener('cq-resume', refresh);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 30_000);
+</script>

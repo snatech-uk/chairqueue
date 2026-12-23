@@ -1,7 +1,13 @@
 // One sign-in block for every screen: "Continue with Google", email and password, and
 // "Forgot password". Customers can also create an account; staff logins are made by the owner.
+import { APP } from './app';
 import { esc } from './store';
 
+// Apple's own button, first in the list as Apple asks: in the iPhone app always (its rules need it
+// next to Google), and on the website once Apple sign-in is set up for it (PUBLIC_APPLE_SIGNIN=1),
+// so someone who made their account on an iPhone can use it everywhere.
+const APPLE = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M16.4 12.700c0-2.500 2-3.700 2.100-3.800-1.100-1.700-2.900-1.900-3.600-1.900-1.500-.2-3 .9-3.700.9-.8 0-2-.9-3.200-.9-1.700 0-3.200 1-4.100 2.500-1.700 3-.4 7.500 1.300 9.900.8 1.200 1.800 2.500 3.100 2.500 1.200-.1 1.700-.8 3.200-.8s1.900.8 3.200.8c1.300 0 2.200-1.200 3-2.400.9-1.400 1.300-2.700 1.300-2.800-.1 0-2.600-1-2.600-4zM14 5.300c.7-.8 1.100-2 1-3.100-1 0-2.200.7-2.900 1.500-.6.7-1.200 1.900-1 3 1.100.1 2.200-.6 2.900-1.400z"/></svg>';
+const withApple = () => (APP ? document.documentElement.dataset.phone === 'ios' || /iP(hone|ad|od)/.test(navigator.userAgent) : import.meta.env.PUBLIC_APPLE_SIGNIN === '1');
 type Opts = { formId?: string; create?: boolean; lead?: string };
 const G = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.200l-6.200-5.200C29.200 35.100 26.700 36 24 36c-5.200 0-9.600-3.300-11.300-7.900l-6.500 5C9.500 39.600 16.200 44 24 44z"/><path fill="#1976D2" d="M43.600 20.100H42V20H24v8h11.300c-.8 2.200-2.200 4.200-4.100 5.600l6.200 5.200C37 39.200 44 34 44 24c0-1.300-.1-2.600-.4-3.900z"/></svg>';
 
@@ -9,6 +15,7 @@ export function signInHtml(o: Opts = {}, mode: 'in' | 'new' = 'in'): string {
   const making = mode === 'new';
   return `<div class="u-si" data-si-box data-si-mode="${mode}">
     ${o.lead ? `<p class="u-hint">${esc(o.lead)}</p>` : ''}
+    ${withApple() ? `<button type="button" class="u-btn u-btn--lg u-btn--block u-si__g u-si__a" data-si="apple">${APPLE}Continue with Apple</button>` : ''}
     <button type="button" class="u-btn u-btn--lg u-btn--block u-si__g" data-si="google">${G}Continue with Google</button>
     <p class="u-si__or"><span>or with your email</span></p>
     <form class="u-si__form" data-si-form${o.formId ? ` id="${o.formId}"` : ''} novalidate>
@@ -39,7 +46,8 @@ export function wireSignIn(root: HTMLElement, o: Opts = {}) {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-si]');
     const b = t && box(t);
     if (!t || !b) return;
-    if (t.dataset.si === 'google') run(b, (api) => api.googleSignIn());
+    if (t.dataset.si === 'apple') run(b, (api) => api.appleSignIn());
+    else if (t.dataset.si === 'google') run(b, (api) => api.googleSignIn());
     else if (t.dataset.si === 'mode') { const typed = email(b); b.outerHTML = signInHtml(o, b.dataset.siMode === 'new' ? 'in' : 'new'); const i = root.querySelector<HTMLInputElement>('[data-si-box] input[name=email]'); if (i) i.value = typed; }
     else if (t.dataset.si === 'forgot') {
       if (!email(b)) return say(b, 'Type your email first, then press Forgot password.');

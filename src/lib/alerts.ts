@@ -13,7 +13,7 @@
 // first alert, at the customer's own time" and 'm10' is "the 10-minute reminder".
 import { clockText, ord, placeOf, GRACE_MIN, type Board } from './board.ts';
 
-export type Stage = 'm20' | 'm10' | 'next' | 'called' | 'later' | 'late';
+export type Stage = 'm20' | 'm10' | 'next' | 'called' | 'later' | 'late' | 'stopped';
 export type Alert = { stage: Stage; title: string; body: string };
 export type Plan = { send: Alert | null; sent: Stage[] };
 
@@ -28,7 +28,7 @@ export const cleanLead = (x: unknown): number => { const n = Math.round(Number(x
 const secondAt = (lead: number) => (lead > 15 ? 10 : 0);
 // How much longer than an alert promised the wait must become before the customer is told.
 const GREW_MIN = 15;
-const STAGES: Stage[] = [...STEPS, 'later', 'late'];
+const STAGES: Stage[] = [...STEPS, 'later', 'late', 'stopped'];
 
 export const cleanSent = (raw: unknown): Stage[] => (Array.isArray(raw) ? raw.filter((s): s is Stage => STAGES.includes(s as Stage)) : []);
 const about = (mins: number) => (mins < 10 ? Math.max(1, Math.round(mins)) : Math.round(mins / 5) * 5);
@@ -51,7 +51,16 @@ export function planAlert(b: Board, id: string, now: number, sentRaw: unknown, s
     };
   }
   // A call that was undone puts the customer back in the line: they can be called again.
-  const back = sent.includes('called') ? sent.filter((s) => s !== 'called' && s !== 'next') : sent;
+  let back = sent.includes('called') ? sent.filter((s) => s !== 'called' && s !== 'next') : sent;
+  // The shop stopped the queue: say so once, and that this place is safe. If the shop opens it
+  // again and stops it later, that is told again.
+  if (!b.online && !back.includes('stopped')) {
+    return {
+      send: { stage: 'stopped', title: `${shopName || 'The barber'} has stopped the queue`, body: `Number ${k.n}: you keep your place. Nobody new can join, so ${k.s === 'way' ? 'come in as normal' : 'just stay close'}.` },
+      sent: [...back, 'stopped'],
+    };
+  }
+  if (b.online) back = back.filter((s) => s !== 'stopped');
   const place = placeOf(b, id, now);
   if (!place) return { send: null, sent: back };
   const { ahead, mins, at } = place;
@@ -74,7 +83,7 @@ export function planAlert(b: Board, id: string, now: number, sentRaw: unknown, s
   if (promised !== undefined && mins > promised + GREW_MIN && (stage === null || STEPS.indexOf(stage) < lastTop)) {
     return {
       send: { stage: 'later', title: `Your wait at ${shop} has changed`, body: `Number ${k.n}: it’s now about ${about(mins)} minutes, around ${clockText(at)}. We’ll tell you again when it’s nearer.` },
-      sent: back.filter((s) => s === 'late'),
+      sent: back.filter((s) => s === 'late' || s === 'stopped'),
     };
   }
   if (!stage || STEPS.indexOf(stage) <= lastTop) return { send: null, sent: back };
@@ -89,3 +98,27 @@ export function planAlert(b: Board, id: string, now: number, sentRaw: unknown, s
   const told = STEPS.slice(0, STEPS.indexOf(stage) + 1);
   return { send: text[stage], sent: [...new Set<Stage>([...back, ...told])] };
 }
+
+// ---------- the queue place on an iPhone's lock screen (a Live Activity) ----------
+// What it shows: the big line, the line under it, how many are ahead, the expected time (ms, 0
+// when there is none) and the stage, which picks its colour. The app draws the first one; the
+// server sends the changes. ios/App/Shared/QueuePlace.swift holds the same fields.
+export type LiveState = { headline: string; detail: string; ahead: number; turnAt: number; stage: 'waiting' | 'next' | 'turn' };
+export function liveState(b: Board, id: string, now: number): LiveState | null {
+  const k = b.t[id];
+  if (!k) return null;
+  if (k.s === 'chair') {
+    const s = b.staff[k.b ?? ''];
+    return { headline: 'It’s your turn', detail: s ? `Chair ${s.chair}${s.name ? ` with ${s.name}` : ''}` : 'Come and take a seat', ahead: 0, turnAt: 0, stage: 'turn' };
+  }
+  const p = placeOf(b, id, now);
+  if (!p) return null;
+  const here = k.s === 'here';
+  return {
+    headline: p.ahead === 0 ? (here ? 'You’re next' : 'First in line') : `${ord(p.ahead + 1)} in line`,
+    detail: !b.online ? 'Queue stopped, your place is safe' : here ? 'Checked in' : 'Tap “I’m here” when you arrive',
+    ahead: p.ahead, turnAt: p.mins >= 0 ? Math.round(p.at / MIN) * MIN : 0, stage: p.ahead === 0 && here ? 'next' : 'waiting',
+  };
+}
+// Whether a change is worth sending: the place or stage moved, or the time by 3 minutes or more.
+export const liveMoved = (was: LiveState | null, is: LiveState): boolean => !was || was.headline !== is.headline || was.detail !== is.detail || was.stage !== is.stage || Math.abs(was.turnAt - is.turnAt) >= 3 * MIN;

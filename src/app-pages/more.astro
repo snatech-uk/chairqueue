@@ -1,0 +1,62 @@
+---
+// "More" on the tab bar: the account, help, the films, privacy and, for staff, the rest of their
+// screens and the Face ID or fingerprint lock.
+import Base from '../layouts/Base.astro';
+---
+<Base current="more" title="More · ChairQueue" noindex themeColor="#ffffff">
+  <main id="main" class="ap" data-app-more>
+    <h1>More</h1>
+    <p class="ap__mut" data-who hidden></p>
+    <ul class="ap__list" data-tools hidden></ul>
+    <h2>Account</h2>
+    <ul class="ap__list">
+      <li data-in hidden><a href="/account/">My account</a></li>
+      <li data-lock hidden><label><span>Ask for <span data-kind>Face ID</span><small>Before your shop’s screens open on this phone</small></span><input type="checkbox" role="switch" data-lock-on /></label></li>
+      <li data-out><a href="/signin/">Sign in or create an account</a></li>
+      <li data-del hidden><a href="/account/#delete">Delete my account</a></li>
+      <li data-in hidden><button type="button" data-hd-out>Sign out</button></li>
+    </ul>
+    <h2>Help</h2>
+    <ul class="ap__list">
+      <li><a href="/app/guides/">Watch how it works</a></li>
+      <li data-staff hidden><button type="button" data-open-staff-guide>Staff guide</button></li>
+      <li><a href="/help/">Questions and answers</a></li>
+      <li><a href="/privacy/">Privacy notice</a></li>
+      <li><button type="button" data-settings>Alerts, camera and location settings</button></li>
+      <li><a href="https://snatech.co.uk/">Contact SNA Tech</a></li>
+    </ul>
+    <p class="ap__mut" data-version></p>
+  </main>
+</Base>
+<script>
+  import { isStaff, navFor, remembered, roleLine, type Access } from '../lib/access';
+  import { esc } from '../lib/store';
+  import { cq, isNative } from '../lib/native';
+  import { lockOn, notice, setLock } from '../lib/app-shell';
+  const root = document.querySelector<HTMLElement>('[data-app-more]')!;
+  const all = (s: string) => root.querySelectorAll<HTMLElement>(s);
+  const paint = (x: Access | null) => {
+    const staff = Boolean(x && isStaff(x));
+    all('[data-in]').forEach((el) => { el.hidden = !x; });
+    all('[data-out]').forEach((el) => { el.hidden = Boolean(x); });
+    all('[data-staff]').forEach((el) => { el.hidden = !staff; });
+    all('[data-del]').forEach((el) => { el.hidden = !x || staff; });
+    const who = root.querySelector<HTMLElement>('[data-who]')!, tools = root.querySelector<HTMLElement>('[data-tools]')!;
+    who.hidden = !x;
+    who.textContent = x ? `${x.name} · ${roleLine(x)}` : '';
+    tools.hidden = !staff;
+    tools.innerHTML = staff ? [...navFor(x!), { id: 'home', href: '/', label: 'Barber shops, as customers see them' }].map((n) => `<li><a href="${esc(n.href)}">${esc(n.label)}</a></li>`).join('') : '';
+    if (staff && isNative()) cq.canUnlock().then((c) => {
+      root.querySelector<HTMLElement>('[data-lock]')!.hidden = !c.available;
+      root.querySelector('[data-kind]')!.textContent = c.kind || 'your fingerprint';
+    }).catch(() => { /* no lock on this phone */ });
+    else root.querySelector<HTMLElement>('[data-lock]')!.hidden = true;
+  };
+  paint(remembered());
+  document.addEventListener('cq-access', (e) => paint((e as CustomEvent<Access>).detail));
+  const sw = root.querySelector<HTMLInputElement>('[data-lock-on]')!;
+  sw.checked = lockOn();
+  sw.addEventListener('change', async () => { const want = sw.checked; if (!(await setLock(want))) { sw.checked = !want; notice('That could not be checked, so nothing changed.'); } });
+  root.querySelector('[data-settings]')!.addEventListener('click', () => cq.openSettings().catch(() => notice('Open your phone’s settings and choose ChairQueue.')));
+  if (isNative()) import('@capacitor/app').then(({ App }) => App.getInfo()).then((i) => { root.querySelector('[data-version]')!.textContent = `ChairQueue ${i.version} (${i.build}), made by SNA Tech`; }).catch(() => { /* not shown */ });
+</script>

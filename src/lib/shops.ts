@@ -13,7 +13,7 @@ import { read, write, useEmulator, emulatorPorts } from './store';
 export type ShopStatus = 'setup' | 'live' | 'paused';
 // `biz` is the business (shop owner's company) the shop belongs to. A shop from before businesses
 // existed is a business of its own, with the shop's id.
-export type ShopInfo = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: ShopStatus; queue: number; area: string; website: string; biz: string };
+export type ShopInfo = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: ShopStatus; queue: number; area: string; website: string; biz: string; geo?: [number, number] | null };
 const KEY = 'hb-shops-v1';
 const FIELDS = ['name', 'place', 'phone', 'hours', 'directionsUrl'] as const;
 let saved: Record<string, Partial<ShopInfo>> = read<Record<string, Partial<ShopInfo>>>(KEY) ?? {};
@@ -34,6 +34,9 @@ export const rememberBusiness = (id: string, b: Business) => { businesses = { ..
 const pct = (x: unknown) => { const n = Math.round(Number(x)); return Number.isFinite(n) && n > 0 && n <= 50 ? n : 0; };
 const stampsOf = (x: unknown) => { const n = Math.round(Number(x)); return Number.isFinite(n) && n >= 2 && n <= 20 ? n : 0; };
 const statusOf = (x: unknown): ShopStatus => (x === 'setup' || x === 'paused' ? x : 'live');
+// Where the shop is (latitude, longitude): lets a customer's phone check itself in on arrival, and
+// the app list the nearest shops first.
+const geoOf = (x: unknown): [number, number] | null => (Array.isArray(x) && x.length === 2 && x.every((n) => Number.isFinite(n)) && Math.abs(x[0]) <= 90 && Math.abs(x[1]) <= 180 && (x[0] || x[1]) ? [x[0], x[1]] : null);
 const upTo = (x: unknown, max: number) => { const n = Math.round(Number(x)); return Number.isFinite(n) && n > 0 && n <= max ? n : 0; };
 
 export function shopInfo(id: string): ShopInfo {
@@ -43,7 +46,7 @@ export function shopInfo(id: string): ShopInfo {
   return {
     name: pick('name'), place: pick('place'), phone: pick('phone'), hours: pick('hours'), directionsUrl: pick('directionsUrl'), offer: pct(o.offer), tryOn: upTo(o.tryOn, 20), tryCap: upTo(o.tryCap, 5000), loyalty: stampsOf(o.loyalty),
     status: o.status ? statusOf(o.status) : (d.status ?? 'live'), queue: o.queue === 0 ? 0 : 1, area: typeof o.area === 'string' ? o.area : d.area, website: typeof o.website === 'string' ? o.website : '',
-    biz: typeof o.biz === 'string' && o.biz ? o.biz : id,
+    biz: typeof o.biz === 'string' && o.biz ? o.biz : id, geo: geoOf(o.geo) ?? (d.id === id ? d.geo : null),
   };
 }
 export const shopName = (id: string) => shopInfo(id).name;
@@ -89,6 +92,7 @@ export async function loadShops(): Promise<boolean> {
       if (d.fields?.queue) o.queue = Number((d.fields.queue as Record<string, unknown>).integerValue) === 0 ? 0 : 1;
       if (d.fields?.area) o.area = dec(d.fields.area).slice(0, 40);
       if (d.fields?.website) o.website = dec(d.fields.website).slice(0, 200);
+      if (d.fields?.lat && d.fields?.lng) { const at = (k: string) => { const v = d.fields![k] as Record<string, unknown>; return Number(v.doubleValue ?? v.integerValue); }; o.geo = geoOf([at('lat'), at('lng')]); }
       if (d.fields?.biz) o.biz = dec(d.fields.biz).slice(0, 40);
       if (d.fields?.tryCap) o.tryCap = upTo((d.fields.tryCap as Record<string, unknown>).integerValue, 5000);
       next[d.name.split('/').pop()!] = o;

@@ -8,8 +8,10 @@ import '@fontsource-variable/fraunces/wght-italic.css';
 import '@fontsource/bebas-neue/index.css';
 import '../styles/global.css';
 import { site } from '../data/site';
+import { APP } from '../lib/app';
 import SiteHeader from '../components/SiteHeader.astro';
 import '../styles/app.css';
+import '../styles/phone-app.css';
 
 // `chrome` puts ChairQueue's own header and footer on the page (every page except the shop
 // websites, the shop TV and the door poster). `current` marks the header link for this page;
@@ -40,10 +42,10 @@ const jsonLd = {
 };
 ---
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" class={APP ? 'cq-app' : undefined}>
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content={`width=device-width, initial-scale=1${APP ? ', viewport-fit=cover' : ''}`} />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
@@ -69,7 +71,7 @@ const jsonLd = {
     <a class="skip" href="#main">Skip to content</a>
     {chrome && <SiteHeader current={current} need={need} />}
     <slot />
-    {chrome && (
+    {chrome && !APP && (
       <footer class="cq-ft">
         <div class="cq-ft__in">
           <nav aria-label="Footer"><a href={`${base}/`}>Find a barber</a><a href={`${base}/how-it-works/`}>How it works</a><a href={`${base}/help/`}>Help</a><a href={`${base}/privacy/`}>Privacy</a><a href={`${base}/#barbers`}>For barber shops</a><a href={`${base}/signin/`}>Staff sign in</a></nav>
@@ -77,7 +79,7 @@ const jsonLd = {
         </div>
       </footer>
     )}
-    {credit && !chrome && <aside class="madeby" aria-label="Site credit"><span>Proudly developed and maintained by</span><a href="https://snatech.co.uk" rel="noopener" target="_blank" aria-label="SNA Tech"><img src={`${base}/brand/${design ? 'sna-tech-light' : 'sna-tech-header'}.svg`} alt="SNA Tech" width="122" height="36" /></a></aside>}
+    {credit && !chrome && !APP && <aside class="madeby" aria-label="Site credit"><span>Proudly developed and maintained by</span><a href="https://snatech.co.uk" rel="noopener" target="_blank" aria-label="SNA Tech"><img src={`${base}/brand/${design ? 'sna-tech-light' : 'sna-tech-header'}.svg`} alt="SNA Tech" width="122" height="36" /></a></aside>}
     {design && (
       <nav class="fab" aria-label="Quick contact">
         <a class="fab__dir" href={site.directionsUrl} data-s-href={`${shop}:dir`} rel="noopener" aria-label="Get directions to the shop">
@@ -92,8 +94,9 @@ const jsonLd = {
     <script>
       import { startShops } from '../lib/shops';
       import { startApp } from '../lib/push';
+      import { APP } from '../lib/app';
       startShops();
-      startApp();
+      if (APP) import('../lib/app-shell').then((m) => m.startAppShell()); else startApp();
     </script>
     <script>
       import { renderMenu, STORE_KEY, fetchLive } from '../lib/menu';

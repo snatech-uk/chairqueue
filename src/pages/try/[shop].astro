@@ -4,9 +4,10 @@
 // signed-in members. The photo is never stored: see src/lib/tryon.ts and functions/index.js.
 import '../../styles/ui.css';
 import Base from '../../layouts/Base.astro';
-import { shops, type Shop } from '../../data/site';
+import { shops, anyShop, type Shop } from '../../data/site';
+import { APP } from '../../lib/app';
 import { LOOKS, TOPS, SIDES, BEARDS } from '../../lib/tryon';
-export function getStaticPaths() { return shops.map((shop) => ({ params: { shop: shop.id }, props: { shop } })); }
+export function getStaticPaths() { return [...shops, ...(APP ? [anyShop] : [])].map((shop) => ({ params: { shop: shop.id }, props: { shop } })); }
 interface Props { shop: Shop; }
 const { shop } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -20,7 +21,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       </header>
 
       <section class="tr__hero">
-        <p class="tr__kicker">Premium feature · 3 free previews</p>
+        <p class="tr__kicker">{APP ? '3 free previews' : 'Premium feature · 3 free previews'}</p>
         <h1>See the cut <span>before the chair.</span></h1>
         <p class="tr__lead">Take a selfie, pick a haircut, and see it on your own face in about 15 seconds.</p>
         <p class="u-chip u-chip--ok u-chip--plain tr__left" data-left hidden></p>
@@ -36,7 +37,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
       <section class="u-panel tr__paid" data-step="paid" hidden>
         <div class="u-h"><h2>You have used your 3 free previews</h2></div>
-        <p>More previews are a paid feature, coming in the ChairQueue app.</p>
+        {!APP && <p>More previews are a paid feature, coming later.</p>}
         <p class="u-hint">Your free previews were a taster, and they do not come back each month. You can still join the queue and tell your barber the look you liked.</p>
         <a class="u-btn u-btn--primary u-btn--block" href={`${base}/queue/${shop.id}/`}>Back to the queue</a>
       </section>
@@ -140,18 +141,21 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
           <button type="button" class="u-btn u-btn--lg" data-another>Try another haircut</button>
           <a class="u-btn" data-save download="my-haircut.jpg" href="#">Save the picture</a>
           <a class="u-btn" data-save-turn download="my-haircut-side-and-back.jpg" href="#" hidden>Save the side and back</a>
+          <button type="button" class="u-link" data-report>Report this picture</button>
         </div>
       </section>
 
       <p class="u-hint tr__foot">Powered by <a class="u-link" href={`${base}/`}>ChairQueue</a>. <a class="u-link" href={`${base}/help/#extras`}>Help</a> · <a class="u-link" href={`${base}/privacy/#try-on`}>Privacy</a> · <a class="u-link" href={`${base}/account/`}>My account</a></p>
     </div>
   </main>
+  {shop.id === anyShop.id && <script is:inline src={`${base}/any-shop.js`}></script>}
 </Base>
 
 <script>
   import { CONNECTED, fetchBoards } from '../../lib/store';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { shopInfo, loadShops } from '../../lib/shops';
+  import { APP, giveFile } from '../../lib/app';
   import { choiceName, photoToJpeg, rememberWant, agreed, agree, FREE_PREVIEWS, type Choice } from '../../lib/tryon';
 
   type Api = typeof import('../../lib/cloud');
@@ -347,6 +351,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     tell('[data-result-msg]', inQueue ? `Saved. Your barber will see “Wants: ${choiceName(choice)}” with your number.` : `Saved. Join the queue and your barber will see “Wants: ${choiceName(choice)}”.`);
   };
 
+  // A picture that is wrong or offensive: the super admin is told which haircut and why, never the picture.
+  const report = async () => {
+    const why = prompt('What is wrong with this picture? We are told the haircut you picked and what you write here. We never see the picture.');
+    if (why === null) return;
+    try { await api!.reportPicture(shop, choiceName(choice), why); tell('[data-result-msg]', 'Thank you. We will look into it.'); }
+    catch { tell('[data-result-msg]', 'That could not be sent just now. Please try again.'); }
+  };
   root.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     const look = t.closest<HTMLElement>('[data-look]'), part = t.closest<HTMLElement>('[data-top], [data-sides], [data-beard]');
@@ -359,6 +370,12 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     else if (t.closest('[data-another]')) { result = ''; turn = ''; render(); }
     else if (t.closest('[data-turn]')) seeTurn();
     else if (t.closest('[data-want]')) want();
+    else if (t.closest('[data-report]')) report();
+    else if (APP && t.closest('[data-save], [data-save-turn]')) {
+      e.preventDefault();
+      const a = t.closest<HTMLAnchorElement>('a')!;
+      fetch(a.href).then((r) => r.blob()).then((b) => giveFile(a.download, b)).catch(() => tell('[data-result-msg]', 'The picture could not be saved just now.'));
+    }
   });
   $<HTMLInputElement>('[data-slide]').addEventListener('input', (e) => $('[data-compare]').style.setProperty('--x', `${(e.target as HTMLInputElement).value}%`));
 </script>

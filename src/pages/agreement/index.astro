@@ -69,6 +69,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 </Base>
 
 <script>
+  import { siteOrigin } from '../../lib/app';
   import * as api from '../../lib/cloud';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { shopInfo, shopName, knownShopIds } from '../../lib/shops';
@@ -230,7 +231,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       if (!confirm('Withdraw this agreement? It stays on record as withdrawn and can no longer be signed.')) return;
       try { await api.withdrawAgreement(t.dataset.withdraw); await load(); } catch { alert('Could not withdraw it. Try again.'); }
     } else if (t.dataset.copy) {
-      const link = `${location.origin}${base}/agreement/`;
+      const link = `${siteOrigin()}${base}/agreement/`;
       navigator.clipboard.writeText(link).then(() => { t.textContent = 'Link copied'; }, () => prompt('Copy this link:', link));
     }
   });
@@ -282,7 +283,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     const msg = account.querySelector<HTMLElement>('[data-verify-msg]');
     const say = (x: string) => { if (msg) { msg.textContent = x; msg.hidden = !x; } };
     if (t.closest('[data-verify]')) {
-      try { await api.sendVerifyEmail(`${location.origin}${base}/agreement/`); say('Sent. Open the email, press the link, then come back here and press “I have pressed the link”.'); }
+      try { await api.sendVerifyEmail(`${siteOrigin()}${base}/agreement/`); say('Sent. Open the email, press the link, then come back here and press “I have pressed the link”.'); }
       catch { say('Could not send the email just now. Wait a minute and try again.'); }
     } else if (t.closest('[data-recheck]')) {
       say('Checking…');

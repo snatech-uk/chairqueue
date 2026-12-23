@@ -10,7 +10,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   <main id="main" class="ui">
     <div class="u-phone u-prose">
       <h1>Privacy notice</h1>
-      <p class="u-hint">Last updated 17 December 2026</p>
+      <p class="u-hint">Last updated 23 December 2026</p>
 
       <section class="u-panel">
         <h2>What we keep</h2>
@@ -21,7 +21,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
           <li><b>Your ticket for the day</b>: its number, when you joined and when you arrived.</li>
           <li><b>Whether you have used a shop’s first-visit member discount</b>, so it is given once.</li>
           <li><b>Your loyalty card, only if you join a shop’s scheme</b>: how many stamps you have, and your visits to that shop (the date, what you had, which barber, and whether it was a free haircut).</li>
-          <li><b>Turn alerts, only if you turn them on</b>: an address your phone’s browser gives us so we can send that phone messages about your place in the queue, and which of those messages we have sent.</li>
+          <li><b>Turn alerts, only if you turn them on</b>: an address your phone or its browser gives us so we can send that phone messages about your place in the queue, and which of those messages we have sent.</li>
+          <li><b>A report about a haircut preview, only if you send one</b>: the haircut, what you wrote and your account’s code. We never get the picture. It is removed once we have dealt with it.</li>
         </ul>
         <p>We do not ask for a date of birth, a home address or card details, and the queue takes no payment.</p>
       </section>
@@ -68,7 +69,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
       <section class="u-panel">
         <h2>Your choices</h2>
-        <p>On <a class="u-link" href={`${base}/account/`}>My account</a> you can see and correct your details, download a copy of everything we hold about you, or delete your account.</p>
+        <p>On <a class="u-link" href={`${base}/account/`}>My account</a> you can see and correct your details, download a copy of everything we hold about you, or delete your account (<a class="u-link" href={`${base}/delete-account/`}>how that works</a>).</p>
         <p>You can also ask the barber shop whose queue you joined. The shops on ChairQueue are listed on the <a class="u-link" href={`${base}/#partners`}>front page</a>. ChairQueue is provided to those shops by <a class="u-link" href="https://snatech.co.uk" rel="noopener">SNA Tech</a>.</p>
         <p>If you are unhappy with how your details are handled, you can complain to the Information Commissioner’s Office at <a class="u-link" href="https://ico.org.uk/make-a-complaint/" rel="noopener">ico.org.uk</a>.</p>
       </section>
@@ -77,6 +78,20 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         <h2>On your phone</h2>
         <p>The page remembers your ticket and your sign-in on your own device so they are still there when you come back. There are no advertising or tracking cookies.</p>
         <p>You can add ChairQueue to your phone’s home screen and open it like an app. It is the same website: nothing extra is collected.</p>
+      </section>
+
+      <section class="u-panel" id="app">
+        <h2>The ChairQueue app</h2>
+        <p>The iPhone and Android app keeps the same details as the website, for the same reasons. It has no advertising and no tracking. It asks before using any of these, and works without them:</p>
+        <ul>
+          <li><b>Location</b>, while you are using the app: to put the nearest shops first, and to check you in when you tap “I’m here”. It is worked out on your phone. It is never sent to us or to the shop.</li>
+          <li><b>Arrival reminder</b> (iPhone, only if you turn it on): your phone itself notices that you have reached the shop and reminds you to check in. We are not told.</li>
+          <li><b>Camera</b>, to read the code on the shop door, and to take a photo if you try a haircut. The door code picture is not kept.</li>
+          <li><b>Notifications</b>, for turn alerts. Your queue place can also show on an iPhone’s lock screen while alerts are on. The address for these is deleted when your ticket closes.</li>
+          <li><b>Face ID or fingerprint</b>, for shop staff who turn on the lock. The check is done by the phone. We never receive your face or fingerprint.</li>
+          <li><b>Apple Wallet or Google Wallet</b>, if you add a loyalty card: the card shows the shop’s name and your stamps, and Apple or Google keeps it up to date for you.</li>
+          <li><b>Sign in with Apple or Google</b>: they give us your email and, if you agree, your name. With Apple you can hide your email address.</li>
+        </ul>
       </section>
     </div>
   </main>

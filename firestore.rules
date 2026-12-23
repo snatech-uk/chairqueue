@@ -5,11 +5,11 @@ service cloud.firestore {
       return /databases/$(database)/documents/site/owner;
     }
     // The owner, or anyone the owner has added to the admins list, may change the price list.
-    // Real accounts only (email and password, or Google): an anonymous sign-in never counts.
+    // Real accounts only (email and password, Google, or Apple): an anonymous sign-in never counts.
     // Customers have real accounts too, so an account alone gives no staff rights: those come
     // from the owner record and the staff records below.
     function isAccount() {
-      return request.auth != null && request.auth.token.firebase.sign_in_provider in ['password', 'google.com'];
+      return request.auth != null && request.auth.token.firebase.sign_in_provider in ['password', 'google.com', 'apple.com'];
     }
     // A customer who has filled in their details (first name, email, mobile).
     function isCustomer() {
@@ -359,18 +359,23 @@ service cloud.firestore {
       // Turn alerts: the address the customer's phone gave for messages about their place.
       // Only the customer holding a ticket here can save it, see it or remove it; staff never
       // see it. The server (which sends the messages and notes which were sent) deletes it as
-      // soon as the ticket is over. "sent" is the server's own: a phone can never change it.
+      // soon as the ticket is over. "sent" and "ls" are the server's own: a phone can never change them.
       match /alerts/{uid} {
         function alert() { return request.resource.data; }
         allow get, delete: if isAccount() && request.auth.uid == uid;
         allow list: if false;
         allow create, update: if isAccount() && request.auth.uid == uid
           && uid in get(/databases/$(database)/documents/boards/$(shop)).data.t
-          && alert().keys().hasOnly(['endpoint', 'p256dh', 'auth', 'day', 'at', 'name', 'page', 'sent', 'lead'])
-          && alert().endpoint is string && alert().endpoint.size() >= 12 && alert().endpoint.size() <= 800
-          && alert().endpoint.matches('https?://.*')
-          && alert().p256dh is string && alert().p256dh.size() <= 200
-          && alert().auth is string && alert().auth.size() <= 64
+          && alert().keys().hasOnly(['endpoint', 'p256dh', 'auth', 'fcm', 'live', 'ls', 'day', 'at', 'name', 'page', 'sent', 'lead'])
+          // A browser's address (endpoint and its two keys), the phone app's (fcm), or both.
+          && ('endpoint' in alert() || 'fcm' in alert())
+          && (!('endpoint' in alert()) || (alert().endpoint is string && alert().endpoint.size() >= 12 && alert().endpoint.size() <= 800
+            && alert().endpoint.matches('https?://.*')
+            && alert().p256dh is string && alert().p256dh.size() <= 200
+            && alert().auth is string && alert().auth.size() <= 64))
+          && (!('fcm' in alert()) || (alert().fcm is string && alert().fcm.matches('^[A-Za-z0-9_:-]{20,1000}$')))
+          // The iPhone app's address for the queue place on the lock screen.
+          && (!('live' in alert()) || ('fcm' in alert() && alert().live is string && alert().live.matches('^[0-9a-fA-F]{16,1000}$')))
           && alert().day is string && alert().day.size() == 10
           && alert().at is int
           && alert().name is string && alert().name.size() <= 60
@@ -378,8 +383,8 @@ service cloud.firestore {
           // How many minutes before their turn the customer wants the first alert (1 to 180).
           && (!('lead' in alert()) || (alert().lead is int && alert().lead >= 1 && alert().lead <= 180))
           && (resource == null
-            ? !('sent' in alert())
-            : alert().get('sent', []) == resource.data.get('sent', []));
+            ? !('sent' in alert()) && !('ls' in alert())
+            : alert().get('sent', []) == resource.data.get('sent', []) && alert().get('ls', '') == resource.data.get('ls', ''));
       }
     }
 
@@ -484,7 +489,11 @@ service cloud.firestore {
       // short, lower case, letters, numbers and dashes, and it can never be renamed.
       allow create, update: if isOwner()
         && (shop in ['hampton-vale', 'kings', 'rivergate'] || (shop.size() >= 3 && shop.size() <= 30 && shop.matches('^[a-z0-9]+(-[a-z0-9]+)*$')))
-        && request.resource.data.keys().hasOnly(['name', 'area', 'place', 'phone', 'hours', 'directionsUrl', 'website', 'offer', 'tryOn', 'tryCap', 'loyalty', 'status', 'queue', 'createdAt', 'updatedAt', 'biz'])
+        && request.resource.data.keys().hasOnly(['name', 'area', 'place', 'phone', 'hours', 'directionsUrl', 'website', 'offer', 'tryOn', 'tryCap', 'loyalty', 'status', 'queue', 'createdAt', 'updatedAt', 'biz', 'lat', 'lng'])
+        // Where the shop is on the map (optional), so customers' phones can check in on arrival.
+        && ('lat' in request.resource.data) == ('lng' in request.resource.data)
+        && request.resource.data.get('lat', 0) is number && request.resource.data.get('lat', 0) >= -90 && request.resource.data.get('lat', 0) <= 90
+        && request.resource.data.get('lng', 0) is number && request.resource.data.get('lng', 0) >= -180 && request.resource.data.get('lng', 0) <= 180
         // The business it belongs to must exist. A shop never moves to another business once it has one.
         && (!('biz' in request.resource.data) || exists(/databases/$(database)/documents/businesses/$(request.resource.data.biz)))
         && (resource == null || !('biz' in resource.data) || request.resource.data.get('biz', '') == resource.data.biz)
@@ -509,6 +518,20 @@ service cloud.firestore {
           || (request.resource.data.get('loyalty', 0) >= 2 && request.resource.data.get('loyalty', 0) <= 20))
         && request.resource.data.updatedAt is int;
       allow delete: if false;
+    }
+
+    // A haircut preview someone reported as wrong or offensive: the haircut and their words, never
+    // the picture. Only the super admin reads them, and deletes each one once it is dealt with.
+    match /pictureReports/{id} {
+      allow read, delete: if isOwner();
+      allow create: if isAccount()
+        && request.resource.data.keys().hasOnly(['shop', 'look', 'why', 'uid', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.shop is string && request.resource.data.shop.size() <= 40
+        && request.resource.data.look is string && request.resource.data.look.size() <= 120
+        && request.resource.data.why is string && request.resource.data.why.size() <= 500
+        && request.resource.data.at == request.time;
+      allow update: if false;
     }
 
     match /customers/{uid} {

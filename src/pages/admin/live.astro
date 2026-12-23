@@ -185,6 +185,7 @@ const icons = {
 </Base>
 
 <script>
+  import { siteOrigin } from '../../lib/app';
   import { addWalkIn, arrive, barberLabel, boardView, callNext, clearQueue, clockText, cutMinutes, dropBarber, lapsed, minsText, removeTicket, setBarber, setOptions, uncall, type LiveMode } from '../../lib/board';
   import { createDesk } from '../../lib/desk';
   import { finishAndPay, type Service } from '../../lib/paysheet';
@@ -578,7 +579,7 @@ const icons = {
         const password = typed || Array.from(crypto.getRandomValues(new Uint8Array(18)), (x) => x.toString(36).padStart(2, '0')).join('');
         const made = await cloud.createStaffLogin({ email, password, name, shop: tab, b, role, perms, all: f.get('all') === '1' });
         let emailed = false;
-        if (!typed) emailed = await cloud.sendSetPassword(made.email, `${location.origin}${base}/signin/`).then(() => true, () => false);
+        if (!typed) emailed = await cloud.sendSetPassword(made.email, `${siteOrigin()}${base}/signin/`).then(() => true, () => false);
         personDlg.close();
         loginMsg.textContent = !typed
           ? (emailed ? `Login created for ${made.name}. We have emailed ${made.email} a link to choose their password. Now send the invite below.` : `Login created for ${made.name}, but the password email could not be sent. Ask them to tap “Forgot password” on the sign-in page.`)

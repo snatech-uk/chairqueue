@@ -12,6 +12,8 @@ import { validChoice, promptFor, TURN_PROMPT } from './styles.js';
 initializeApp();
 const db = getFirestore();
 export { turnAlerts, turnAlertsTick } from './turn-alerts.js';
+export { reviewQueue } from './review.js';
+export { walletApple, walletApplePasses, walletGoogle, walletChanged } from './wallet.js';
 const FAL_KEY = defineSecret('FAL_KEY');
 
 // A shop's id: the super admin adds shops from the Super admin screen (a record in /shops).
@@ -79,11 +81,11 @@ async function makePicture(key, image, choice) {
 
 export const tryOn = onCall({
   region: 'europe-west2', secrets: [FAL_KEY], timeoutSeconds: 120, memory: '512MiB', maxInstances: 5,
-  cors: ['https://chairqueue.com', 'https://www.chairqueue.com', 'https://chairqueue.snatech.co.uk', 'https://saeedmurrad.github.io', /^http:\/\/(localhost|127\.0\.0\.1|dist\.test)(:\d+)?$/],
+  cors: ['https://chairqueue.com', 'https://www.chairqueue.com', 'https://chairqueue.snatech.co.uk', 'https://saeedmurrad.github.io', 'capacitor://localhost', 'https://localhost', /^http:\/\/(localhost|127\.0\.0\.1|dist\.test)(:\d+)?$/],
 }, async (request) => {
   // A real account only (email and password, or Google), as everywhere else in ChairQueue.
   const provider = request.auth?.token?.firebase?.sign_in_provider;
-  if (!request.auth || !['password', 'google.com'].includes(provider)) throw stop('unauthenticated', 'signin', 'Sign in first.');
+  if (!request.auth || !['password', 'google.com', 'apple.com'].includes(provider)) throw stop('unauthenticated', 'signin', 'Sign in first.');
   const uid = request.auth.uid;
   const { shop, top, sides, image, consent } = request.data ?? {};
   const choice = { top, sides, beard: request.data?.beard ?? 'keep' };

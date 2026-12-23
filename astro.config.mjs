@@ -2,7 +2,7 @@
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import { loadEnv } from 'vite';
-import { writeFile } from 'node:fs/promises';
+import { cp, readdir, rm, writeFile } from 'node:fs/promises';
 
 // The shops the super admin has added from the Super admin screen live in the database
 // (/shops), not in src/data/site.ts. Read them now, so each gets its pages in this build.
@@ -42,6 +42,27 @@ const shopList = {
   },
 };
 
+// The phone app (npm run app:build): the same pages, plus the app's own screens in src/app-pages,
+// built into dist-app/ for Capacitor to put inside the app. Its first screen is the app's own
+// home, and what an app does not need (the films, the website widget) is left out.
+const APP = process.env.CQ_APP === '1';
+/** @type {import('astro').AstroIntegration} */
+const phoneApp = {
+  name: 'cq-phone-app',
+  hooks: {
+    'astro:config:setup': ({ injectRoute }) => {
+      if (!APP) return;
+      for (const p of ['home', 'ticket', 'loyalty', 'more', 'guides']) injectRoute({ pattern: `/app/${p}`, entrypoint: `./src/app-pages/${p}.astro` });
+    },
+    'astro:build:done': async ({ dir }) => {
+      if (!APP) return;
+      await cp(new URL('app/home/index.html', dir), new URL('index.html', dir));
+      for (const x of ['app/home', 'embed', 'demo', 'CNAME', 'sw.js', 'how-it-works', 'board', 'poster', 'hampton-barbers', '.well-known', 'cq-shops.txt', 'sitemap-index.xml', 'sitemap-0.xml', 'robots.txt']) await rm(new URL(x, dir), { recursive: true, force: true });
+      for (const f of await readdir(dir, { recursive: true })) if (/\.(mp4|webm|mov|vtt)$/.test(f)) await rm(new URL(f, dir));
+    },
+  },
+};
+
 // ChairQueue on GitHub Pages, at its own address: https://chairqueue.com/
 // (public/CNAME tells GitHub Pages the address; chairqueue.co.uk and the old
 // chairqueue.snatech.co.uk forward there.)
@@ -49,8 +70,9 @@ export default defineConfig({
   site: process.env.SITE_URL ?? 'https://chairqueue.com',
   base: process.env.BASE_PATH ?? '/',
   trailingSlash: 'always',
-  vite: { define: { __CQ_ADDED_SHOPS__: JSON.stringify(added) } },
+  outDir: APP ? './dist-app' : './dist',
+  vite: { define: { __CQ_ADDED_SHOPS__: JSON.stringify(added), __CQ_APP__: JSON.stringify(APP) } },
   // Staff screens (queue desk, barber panel, shop TV, door poster) stay out of the sitemap.
   // /hampton-barbers/ only forwards to the shop's own site, hamptonbarbers.uk.
-  integrations: [shopList, sitemap({ filter: (page) => !/\/(admin|barber|board|poster|hampton-barbers)\//.test(page) })],
+  integrations: [shopList, phoneApp, sitemap({ filter: (page) => !/\/(admin|barber|board|poster|hampton-barbers)\//.test(page) })],
 });

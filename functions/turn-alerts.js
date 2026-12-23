@@ -10,11 +10,12 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions/v2';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
 import https from 'node:https';
 import webpush from 'web-push';
 import { cleanBoard, londonDay } from './queue/board.js';
-import { planAlert } from './queue/alerts.js';
+import { planAlert, liveState, liveMoved } from './queue/alerts.js';
 
 // Made when first used: index.js sets the app up after this file has been loaded.
 let store = null;
@@ -36,7 +37,56 @@ export function pushAllowed(endpoint) {
 }
 const pagePath = (p) => (typeof p === 'string' && /^\/[\w\-/.]{0,150}$/.test(p) ? p : '/');
 
+// ---------- the phone app ----------
+// The app's own messages go through Firebase Cloud Messaging, which passes them to Apple or Google.
+async function toApp(message) {
+  // Local testing only: a stand-in on this computer takes the message instead.
+  if (EMULATOR) { if (process.env.FCM_URL) await fetch(process.env.FCM_URL, { method: 'POST', body: JSON.stringify(message) }); return; }
+  await getMessaging().send(message);
+}
+// The app was removed, or its address has expired.
+const goneFromPhone = (e) => /registration-token-not-registered|invalid-registration-token|invalid-argument/.test(String(e.code ?? ''));
+const forgetPhone = (ref, a) => (a.endpoint ? ref.update({ fcm: FieldValue.delete(), live: FieldValue.delete() }) : ref.delete());
+async function sendApp(ref, a, alert) {
+  try {
+    await toApp({
+      token: a.fcm,
+      notification: { title: alert.title, body: alert.body },
+      data: { url: pagePath(a.page), stage: alert.stage },
+      android: { priority: 'high', ttl: 900_000, notification: { channelId: 'turn', tag: 'cq-turn', defaultSound: true, defaultVibrateTimings: true } },
+      apns: {
+        headers: { 'apns-priority': '10', 'apns-collapse-id': 'cq-turn', 'apns-expiration': String(Math.floor(Date.now() / 1000) + 900) },
+        payload: { aps: { sound: 'default', 'interruption-level': 'time-sensitive', 'thread-id': 'cq-turn' } },
+      },
+    });
+  } catch (e) {
+    if (goneFromPhone(e)) await forgetPhone(ref, a);
+    else logger.warn('app alert not sent', { stage: alert.stage, code: String(e.code ?? e.message ?? e).slice(0, 120) });
+  }
+}
+// The queue place on an iPhone's lock screen: `state` is what it shows now, or null to end it.
+async function sendLive(a, state) {
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    await toApp({
+      token: a.fcm,
+      apns: {
+        liveActivityToken: a.live,
+        headers: { 'apns-priority': !state || state.stage !== 'waiting' ? '10' : '5' },
+        payload: { aps: state
+          ? { timestamp: now, event: 'update', 'content-state': state, 'stale-date': now + 1800 }
+          : { timestamp: now, event: 'end', 'dismissal-date': now } },
+      },
+    });
+  } catch (e) { logger.warn('lock screen not updated', { code: String(e.code ?? e.message ?? e).slice(0, 120) }); }
+}
+const wasLive = (ls) => { try { return ls ? JSON.parse(ls) : null; } catch { return null; } };
+
 async function send(ref, a, alert) {
+  if (a.fcm) await sendApp(ref, a, alert);
+  if (a.endpoint) await sendWeb(ref, a, alert);
+}
+async function sendWeb(ref, a, alert) {
   if (!pushAllowed(a.endpoint)) { await ref.delete(); return; }
   try {
     await webpush.sendNotification(
@@ -65,17 +115,27 @@ async function alertShop(shop, boardData) {
   const board = raw ? cleanBoard(raw) : null;
   for (const d of alerts.docs) {
     // The ticket is over (finished, left, lapsed) or is from another day: delete the address.
-    if (!board || board.day !== today || d.get('day') !== today || !board.t[d.id]) { await d.ref.delete(); continue; }
+    if (!board || board.day !== today || d.get('day') !== today || !board.t[d.id]) {
+      if (d.get('live')) await sendLive(d.data(), null);
+      await d.ref.delete();
+      continue;
+    }
     // Claim the alert first, so two checks running at once can never send it twice.
     const due = await db().runTransaction(async (tx) => {
       const cur = await tx.get(d.ref);
       if (!cur.exists) return null;
       const a = cur.data();
       const plan = planAlert(board, d.id, now, a.sent, typeof a.name === 'string' ? a.name.slice(0, 60) : '', a.lead);
-      if (JSON.stringify(plan.sent) !== JSON.stringify(a.sent ?? [])) tx.update(d.ref, { sent: plan.sent });
-      return plan.send ? { a, alert: plan.send } : null;
+      const place = a.live && a.fcm ? liveState(board, d.id, now) : null;
+      const live = place && liveMoved(wasLive(a.ls), place) ? place : null;
+      const patch = {};
+      if (JSON.stringify(plan.sent) !== JSON.stringify(a.sent ?? [])) patch.sent = plan.sent;
+      if (live) patch.ls = JSON.stringify(live);
+      if (Object.keys(patch).length) tx.update(d.ref, patch);
+      return { a, alert: plan.send, live };
     });
-    if (due) await send(d.ref, due.a, due.alert);
+    if (due?.live) await sendLive(due.a, due.live);
+    if (due?.alert) await send(d.ref, due.a, due.alert);
   }
 }
 

@@ -82,10 +82,20 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         <button type="button" class="u-btn" data-download>Download my details</button>
         <button type="button" class="u-btn" data-out>Sign out</button>
         <button type="button" class="u-btn u-btn--danger" data-delete>Delete my account</button>
-        <p class="u-hint" data-delete-hint>Deleting removes your details and your sign-in, and gives up any place you hold in a queue. It cannot be undone.</p>
+        <p class="u-hint" data-delete-hint id="delete">Deleting removes your details and your sign-in, your loyalty cards, and any place you hold in a queue. It cannot be undone.</p>
         <p class="u-hint" data-staff-hint hidden>This is a staff login, so it cannot be deleted here. The owner removes staff logins on the Queue desk, under Barbers.</p>
       </section>
     </div>
+    <dialog class="u-sheet" data-del-dialog aria-labelledby="del-title">
+      <form class="u-sheet__in u-join__form" data-del-form novalidate>
+        <b id="del-title">Delete your account?</b>
+        <p>Your name, email, mobile number, loyalty cards and any place in a queue are removed for good. This cannot be undone.</p>
+        <p class="u-hint" data-del-why hidden></p>
+        <label class="u-field" data-del-pass hidden>Your password <input class="u-input" type="password" name="password" autocomplete="current-password" /></label>
+        <p class="u-msg" data-del-msg role="alert" hidden></p>
+        <div class="u-join__btns"><button type="button" class="u-btn" data-del-no>Keep my account</button><button type="submit" class="u-btn u-btn--danger" data-del-yes>Delete my account</button></div>
+      </form>
+    </dialog>
   </main>
 </Base>
 
@@ -93,13 +103,15 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   import { boardView, londonDay, type Board } from '../../lib/board';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { CONNECTED, TICKET_KEY, esc, fetchBoards, pickBoard, read, write, type Mine } from '../../lib/store';
-  import { shopInfo, shopName } from '../../lib/shops';
+  import { knownShopIds, shopInfo, shopName } from '../../lib/shops';
+  import { giveFile } from '../../lib/app';
   import { dayLabel } from '../../lib/sales';
 
   const root = document.querySelector<HTMLElement>('[data-account]')!;
   const base = root.dataset.base!;
   const shops = JSON.parse(root.dataset.shops!) as { id: string; path: string }[];
-  const ids = shops.map((s) => s.id);
+  // The shops this page was built with, and any added since.
+  const ids = [...new Set([...shops.map((s) => s.id), ...knownShopIds()])];
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
   const status = $('[data-status]'), out = $('[data-signed-out]'), hello = $('[data-hello]'), staffEl = $('[data-staff]');
   const form = $<HTMLFormElement>('[data-details]'), next = $('[data-next]'), tools = $('[data-tools]'), msg = $('[data-msg]');
@@ -280,12 +292,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       status.textContent = `Signed in as ${a.email}.`;
       field('email').value = a.email;
       [profile, who] = await Promise.all([api.loadProfile().catch(() => null), api.whoAmI().catch(() => ({ role: 'none', staff: null }) as Who)]);
-      field('name').value = profile?.name ?? '';
+      field('name').value = profile?.name ?? a.name.split(' ')[0].slice(0, 24);
       field('mobile').value = profile?.mobile ?? '';
       render();
       status.hidden = true; // the confirmation just below says it, once
       refreshShops();
       loadLoyalty();
+      openDelete();
     });
 
     form.addEventListener('submit', async (e) => {
@@ -318,28 +331,49 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       if ('out' in t.dataset) api.accountSignOut();
       else if ('download' in t.dataset) {
         try {
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(new Blob([JSON.stringify(await api.exportMine(ids), null, 2)], { type: 'application/json' }));
-          a.download = 'chairqueue-my-details.json';
-          a.click();
-          URL.revokeObjectURL(a.href);
+          await giveFile('chairqueue-my-details.json', new Blob([JSON.stringify(await api.exportMine(ids), null, 2)], { type: 'application/json' }));
           tell('Your details were downloaded as a file.', true);
           form.hidden = false;
         } catch { tell('Could not prepare the file. Check your connection and try again.'); }
-      } else if ('delete' in t.dataset) {
-        if (!confirm('Delete your account and everything we hold about you? This cannot be undone.')) return;
-        try {
-          await api.deleteMine(ids);
-          write(TICKET_KEY, null);
-          status.hidden = false;
-          status.textContent = 'Your account and details have been deleted.';
-        } catch (err) {
-          form.hidden = false;
-          tell(String((err as { code?: string }).code).includes('requires-recent-login')
-            ? 'Your details were removed. To remove the sign-in itself, sign out, sign in again and press Delete my account once more.'
-            : 'Could not delete the account. Check your connection and try again.');
-        }
-      }
+      } else if ('delete' in t.dataset) askDelete();
+      else if ('delNo' in t.dataset) delDlg.close();
+    });
+
+    // ---------- deleting the account ----------
+    const delDlg = $<HTMLDialogElement>('[data-del-dialog]'), delForm = $<HTMLFormElement>('[data-del-form]'), delMsg = $('[data-del-msg]');
+    const NAMES = { password: '', google: 'Google', apple: 'Apple' };
+    const askDelete = () => {
+      const { way, ask } = api.signInWay();
+      delForm.reset();
+      delMsg.hidden = true;
+      $('[data-del-pass]').hidden = !(ask && way === 'password');
+      const why = $('[data-del-why]');
+      why.hidden = !ask;
+      why.textContent = way === 'password' ? 'Type your password, so nobody else can do this for you.' : `You will be asked to sign in with ${NAMES[way]} once more, so nobody else can do this for you.`;
+      delDlg.showModal();
+    };
+    // "Delete my account" in the app, and on the page about it, opens straight on the question.
+    const openDelete = () => { if (location.hash !== '#delete' || tools.hidden || $('[data-delete]').hidden) return; history.replaceState(null, '', location.pathname + location.search); askDelete(); };
+    addEventListener('hashchange', openDelete);
+    delForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $<HTMLButtonElement>('[data-del-yes]');
+      const fail = (t: string) => { delMsg.textContent = t; delMsg.hidden = false; btn.disabled = false; };
+      const { way, ask } = api.signInWay();
+      const password = String(new FormData(delForm).get('password') ?? '');
+      if (ask && way === 'password' && !password) return fail('Type your password first.');
+      btn.disabled = true;
+      delMsg.hidden = true;
+      // Sign in again first: nothing is removed until we know it is really them.
+      try { if (ask) await api.signInAgain(password); } catch (err) { return fail(api.authMessage(err)); }
+      try {
+        await api.deleteMine(ids);
+        write(TICKET_KEY, null);
+        delDlg.close();
+        status.hidden = false;
+        status.textContent = 'Your account and details have been deleted.';
+      } catch { return fail('Could not delete the account. Check your connection and try again.'); }
+      btn.disabled = false;
     });
     setInterval(() => { if (document.visibilityState === 'visible' && !next.hidden) refreshShops(); }, 60_000);
   });

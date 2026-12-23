@@ -1,0 +1,57 @@
+---
+// "Loyalty" on the tab bar: this person's cards at every shop that runs one, and the button to
+// keep a card in Apple Wallet or Google Wallet. Joining and past visits are on My account.
+import Base from '../layouts/Base.astro';
+---
+<Base current="loyalty" title="Loyalty cards · ChairQueue" noindex themeColor="#ffffff">
+  <main id="main" class="ap" data-app-loyalty>
+    <h1>Loyalty cards</h1>
+    <p class="ap__mut" data-state role="status">One moment…</p>
+    <div class="ap__shops" data-cards></div>
+  </main>
+</Base>
+<script>
+  import { esc } from '../lib/store';
+  import { knownShopIds, shopInfo } from '../lib/shops';
+  import { isIos } from '../lib/native';
+  import { remembered } from '../lib/access';
+  import { REVIEW_SHOP } from '../data/site';
+  import { notice } from '../lib/app-shell';
+  const root = document.querySelector<HTMLElement>('[data-app-loyalty]')!;
+  const state = root.querySelector<HTMLElement>('[data-state]')!, cards = root.querySelector<HTMLElement>('[data-cards]')!;
+  const emu = new URLSearchParams(location.search).has('emulator') ? location.search : '';
+  const say = (t: string) => { state.textContent = t; state.hidden = !t; };
+  // The Wallet button shows once SNA Tech's Wallet certificates are in place (see docs/app.md).
+  const wallet = isIos() ? import.meta.env.PUBLIC_WALLET_APPLE === '1' : import.meta.env.PUBLIC_WALLET_GOOGLE === '1';
+  const shops = () => knownShopIds().filter((id) => (id !== REVIEW_SHOP || remembered()?.email.startsWith('review.')) && shopInfo(id).loyalty > 0 && shopInfo(id).status === 'live');
+  import('../lib/cloud').then((api) => {
+    let uid = '';
+    const paint = async () => {
+      const list = shops();
+      if (!list.length) { cards.innerHTML = ''; return say('No shop runs a loyalty card on ChairQueue yet. When one does, it shows here.'); }
+      const held = uid ? await Promise.all(list.map((id) => api.loadCard(id, uid).catch(() => null))) : list.map(() => null);
+      say('');
+      cards.innerHTML = list.map((id, x) => {
+        const need = shopInfo(id).loyalty, c = held[x];
+        const rows = c
+          ? `<div class="ap__stamps" role="img" aria-label="${Math.min(c.stamps, need)} of ${need} stamps">${Array.from({ length: need }, (_, i) => `<i class="${i < c.stamps ? 'is-on' : ''}">${i < c.stamps ? '✓' : i + 1}</i>`).join('')}<i class="${c.stamps >= need ? 'is-free' : ''}">Free</i></div>
+            <p>${c.stamps >= need ? 'Your next haircut here is free.' : `${need - c.stamps} more paid ${need - c.stamps === 1 ? 'haircut' : 'haircuts'} until a free one.`}</p>
+            ${wallet ? `<button type="button" class="ap__wallet" data-wallet="${esc(id)}">Add to ${isIos() ? 'Apple' : 'Google'} Wallet</button>` : ''}
+            <a class="ap__link" href="/account/?shop=${esc(id)}${emu ? '&emulator' : ''}#loyal-title">My visits</a>`
+          : `<p>After ${need} paid haircuts, the next one is free.</p><a class="cq-btn cq-btn--primary" href="${uid ? `/account/?shop=${esc(id)}${emu ? '&emulator' : ''}#loyal-title` : `/signin/?${emu ? 'emulator&' : ''}next=${encodeURIComponent('/app/loyalty/')}`}">${uid ? 'Join this card' : 'Sign in to join'}</a>`;
+        return `<article class="ap__card"><h2>${esc(shopInfo(id).name)}</h2>${rows}</article>`;
+      }).join('');
+    };
+    api.onAccount((a) => { uid = a?.uid ?? ''; paint(); });
+    document.addEventListener('hb-shops', paint);
+    document.addEventListener('cq-resume', paint);
+    cards.addEventListener('click', async (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-wallet]');
+      if (!b) return;
+      b.disabled = true;
+      try { await api.addToWallet(b.dataset.wallet!, isIos() ? 'apple' : 'google'); }
+      catch { notice('The card could not be made just now. Please try again in a little while.'); }
+      b.disabled = false;
+    });
+  });
+</script>

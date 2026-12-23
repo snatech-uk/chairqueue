@@ -85,6 +85,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         <label class="u-field">Phone <input class="u-input" name="phone" type="tel" maxlength="24" /></label>
         <label class="u-field">Opening hours <input class="u-input" name="hours" maxlength="200" placeholder="e.g. Mon to Sat 9am to 6pm, Sun 10am to 4pm" /></label>
         <label class="u-field">Map link for directions (optional) <input class="u-input" name="directionsUrl" type="url" maxlength="300" placeholder="Leave empty to use the address" /></label>
+        <label class="u-field">Position on the map (optional) <input class="u-input" name="geo" maxlength="40" inputmode="text" placeholder="e.g. 52.53255, -0.27697" /></label>
+        <p class="u-hint">In Google Maps, press and hold on the shop (or right-click on a computer) and copy the two numbers. With them, customers’ phones can check them in when they arrive, and the app lists the nearest shops first.</p>
         <label class="u-field">The shop’s own website (optional) <input class="u-input" name="website" type="url" maxlength="200" placeholder="Leave empty to use its ChairQueue page" /></label>
       </fieldset>
       <div class="u-savebar is-clean" data-savebar>
