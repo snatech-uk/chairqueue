@@ -11,8 +11,15 @@ xcrun simctl boot "$D"
 xcrun simctl bootstatus "$D" -b > /dev/null
 xcrun simctl install "$D" ios/App/build/Build/Products/Debug-iphonesimulator/App.app
 xcrun simctl launch "$D" $A
-sleep 20
-xcrun simctl io "$D" screenshot shots/1-shops.png
+# A simulator that has only just started is slow: give the first screen up to two minutes.
+for _ in $(seq 12); do
+  sleep 10
+  xcrun simctl io "$D" screenshot shots/1-shops.png 2> /dev/null
+  swift scripts/app/words.swift shots/1-shops.png > shots/1-shops.txt
+  grep -q "Barber shops" shots/1-shops.txt && break
+done
 xcrun simctl spawn "$D" log show --last 2m --style compact --predicate 'process == "App"' 2>/dev/null | grep -iE "capacitor|⚡|error" | tail -40 || true
 xcrun simctl spawn "$D" launchctl list | grep -q "$A" || { echo "The app stopped after opening"; find ~/Library/Logs/DiagnosticReports -name 'App*' -exec head -c 6000 {} \; ; exit 1; }
-echo "The app opened and is still running."
+echo "On the first screen:"; cat shots/1-shops.txt
+for t in "Barber shops" "My ticket" "Scan" "Loyalty" "More"; do grep -q "$t" shots/1-shops.txt || { echo "MISSING on the first screen: $t"; exit 1; }; done
+echo "The app opened, shows its first screen and tab bar, and is still running."
