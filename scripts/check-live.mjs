@@ -11,7 +11,7 @@ const pages = [
   ['/', 'front'], 
   ['/queue/hampton-vale/', 'queue'], ['/try/hampton-vale/', 'try'], ['/super/', 'owner'], ['/admin/live/', 'desk'], ['/barber/', 'barber'], ['/account/', 'account'], ['/privacy/', 'privacy'],
 ];
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true,
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true,
   // HB_RESOLVE='MAP host ip' skips a stale DNS cache on this computer (right after a DNS change).
   args: process.env.HB_RESOLVE ? [`--host-resolver-rules=${process.env.HB_RESOLVE}`] : [] });
 let problems = 0;

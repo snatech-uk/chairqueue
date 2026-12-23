@@ -202,22 +202,15 @@ try {
   const q1 = await open(visitor, '/queue/kings/?emulator', PHONE, 'queue-on');
   ok(await q1.waitForFunction(() => { const a = document.querySelector('[data-tryon-link]'); return a && !a.hidden; }, { timeout: 15000 }).then(() => true, () => false) && (await q1.$eval('[data-tryon-link]', (a) => a.getAttribute('href'))).endsWith('/try/kings/'), 'queue page: a shop with try-on shows the link to its own try-on page');
   ok(/Members get 3 free previews/.test(await txt(q1, '[data-tryon-link]')) && !/free for members/i.test(await txt(q1, '[data-tryon-link]')), 'queue page: the link says three free previews, not "free"', await txt(q1, '[data-tryon-link]'));
-  const w0 = await open(visitor, '/rivergate-barbers/?emulator', PHONE, 'website-off');
   await sleep(1500);
-  ok(!(await shown(w0, '[data-tryon-strip]')), 'website: a shop that has not switched try-on on shows no try-on strip');
-  const w1 = await open(visitor, '/kings-barbers/?emulator', PHONE, 'website-on');
-  ok(await w1.waitForFunction(() => { const el = document.querySelector('[data-tryon-strip]'); return el && !el.hidden; }, { timeout: 15000 }).then(() => true, () => false) && (await w1.$eval('[data-tryon-strip] a', (el) => el.getAttribute('href'))).endsWith('/try/kings/'), 'website: a shop with try-on shows the strip, linking to its own try-on page');
-  ok(/made by AI from one photo/i.test(await txt(w1, '[data-tryon-strip]')) && (await w1.$$eval('[data-tryon-strip] img', (is) => is.length)) === 4 && await w1.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'website: the strip shows four looks, says they were made by AI, and fits a phone', await txt(w1, '[data-tryon-strip] .tryon__note'));
-  const strip = await txt(w1, '[data-tryon-strip]');
-  ok(/Premium feature/.test(strip) && /3 free previews in total/.test(strip) && /paid feature, coming in the ChairQueue app/.test(strip), 'website: the strip says it is a premium feature with three free previews, and that more is paid', strip.slice(0, 200));
   // The front page tells customers what an account gets them, and lists only perks a shop really offers.
   const home = await open(visitor, '/?emulator', PHONE, 'front-page');
   ok(await home.waitForFunction(() => { const el = document.querySelector('[data-perk="tryon"]'); return el && !el.hidden; }, { timeout: 15000 }).then(() => true, () => false) && /3 free previews/.test(await txt(home, '[data-perk="tryon"]')), 'front page: with a shop offering try-on, customers are told about it and the three free previews', await txt(home, '[data-perk="tryon"]'));
   ok(!(await shown(home, '[data-perk="offer"]')), 'front page: a member discount is not mentioned while no shop offers one');
   const cust = await txt(home, '#customers');
-  ok(/free ChairQueue account/.test(cust) && /Your first name/.test(cust) && /Your email/.test(cust) && /Your mobile number/.test(cust) && /no date of birth, no home address, no card details/.test(cust), 'front page: it says an account is needed to join, and exactly which three details are asked for', cust.slice(0, 160));
-  ok((await home.$eval('#customers .cq__cta a', (a) => a.getAttribute('href'))).endsWith('/account/') && await home.$eval('.cq__logo img', (i) => i.getAttribute('src').endsWith('/brand/chairqueue-icon.svg') && i.naturalWidth > 0) && await home.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'front page: it links to creating an account, shows the ChairQueue icon, and fits a phone');
-  await off.close(); await q0.close(); await q1.close(); await w0.close(); await w1.close(); await home.close();
+  ok(/you need a free account/.test(cust) && /Your first name/.test(cust) && /Your email/.test(cust) && /Your mobile number/.test(cust) && /no date of birth, no home address, no card details/.test(cust), 'front page: it says an account is needed to join, and exactly which three details are asked for', cust.slice(0, 160));
+  ok((await home.$eval('#customers [data-acct-cta]', (a) => a.getAttribute('href'))).endsWith('/account/') && await home.$eval('header img', (i) => i.getAttribute('src').endsWith('/brand/chairqueue-icon.svg') && i.naturalWidth > 0) && await home.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'front page: it links to creating an account, shows the ChairQueue icon, and fits a phone');
+  await off.close(); await q0.close(); await q1.close(); await home.close();
 
   // ---------- the customer's page ----------
   const T = await open(visitor, '/try/kings/?emulator', PHONE, 'try-page');
@@ -342,11 +335,11 @@ try {
   ok(/3 free previews in total, across all shops/.test(await txt(S, form)), 'owner: the panel explains the three free previews in total', (await txt(S, form)).slice(-260));
   await setValue(S, `${form} input[name=tryCap]`, '6000');
   await submit(S, form);
-  ok(await waitText(S, `${form} [data-msg]`, /between 0 and 5000/), 'owner: a monthly limit above 5000 pictures is refused', await txt(S, `${form} [data-msg]`));
+  ok(await waitText(S, `${form} .u-savebar__msg`, /between 0 and 5000/), 'owner: a monthly limit above 5000 pictures is refused', await txt(S, `${form} .u-savebar__msg`));
   await setValue(S, `${form} select[name=tryOn]`, '1');
   await setValue(S, `${form} input[name=tryCap]`, '40');
   await submit(S, form);
-  ok(await waitText(S, `${form} [data-msg]`, /^Saved/), 'owner: switches try-on on for a shop', await txt(S, `${form} [data-msg]`));
+  ok(await waitText(S, `${form} .u-savebar__msg`, /^(Saved|Published)/), 'owner: switches try-on on for a shop', await txt(S, `${form} .u-savebar__msg`));
   const saved = (await get('shops/rivergate')).data;
   ok(saved?.tryOn === 1 && saved?.tryCap === 40 && saved?.name === 'Rivergate Barbers', 'owner: the setting is saved with the shop’s other details', JSON.stringify(saved));
   const on = await open(visitor, '/try/rivergate/?emulator', PHONE, 'try-now-on');

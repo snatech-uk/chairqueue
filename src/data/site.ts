@@ -297,10 +297,13 @@ export const pageCredits: Record<string, { by: string; byUrl: string }[]> = {
 // `status`: shops the super admin adds start as 'setup' (staff can get ready, customers cannot
 // join yet), then go 'live'; a shop can be 'paused'. Only live shops are listed to customers.
 export type Shop = { id: string; path: string; name: string; area: string; place: string; phone: string; hours: string; directionsUrl: string; geo: [number, number] | null; look: 'heritage' | 'club' | 'street'; accent: string; onHold?: boolean; website?: string; status?: 'setup' | 'live' | 'paused'; added?: boolean };
+// The browser tests build the site with these two shops switched on (npm run build:test), so
+// journeys across several shops are checked. The published site never sets this.
+const HOLD = !import.meta.env?.PUBLIC_CQ_TEST_SHOPS;
 export const allShops: Shop[] = [
   { id: 'hampton-vale', path: 'hampton-barbers', name: 'Hampton Barbers', area: 'Hampton Vale', place: '110 Four Chimneys Crescent, Hampton Vale, Peterborough PE7 8FH', phone: site.phone, hours: '', directionsUrl: site.directionsUrl, geo: [site.geo.lat, site.geo.lng], look: 'heritage', accent: '#d9b76e', website: 'https://hamptonbarbers.uk/' },
-  { id: 'kings', path: 'kings-barbers', name: 'Kings Barbers', area: 'Orton', place: 'Orton, Peterborough', phone: '', hours: '', directionsUrl: '', geo: null, look: 'club', accent: '#e0a15f', onHold: true },
-  { id: 'rivergate', path: 'rivergate-barbers', name: 'Rivergate Barbers', area: 'Rivergate', place: 'Rivergate Shopping Centre, Peterborough', phone: '', hours: '', directionsUrl: '', geo: null, look: 'street', accent: '#c8f542', onHold: true },
+  { id: 'kings', path: 'kings-barbers', name: 'Kings Barbers', area: 'Orton', place: 'Orton, Peterborough', phone: '', hours: '', directionsUrl: '', geo: null, look: 'club', accent: '#e0a15f', onHold: HOLD },
+  { id: 'rivergate', path: 'rivergate-barbers', name: 'Rivergate Barbers', area: 'Rivergate', place: 'Rivergate Shopping Centre, Peterborough', phone: '', hours: '', directionsUrl: '', geo: null, look: 'street', accent: '#c8f542', onHold: HOLD },
 ];
 // Shops the super admin has added from the Super admin screen since. They are read from the
 // database when the site is built (see astro.config.mjs), so each gets its own queue page,
