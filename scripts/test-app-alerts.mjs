@@ -43,5 +43,12 @@ await board({}, `t.\`${uid.sam}\``);
 ok(await wait((m) => m.apns?.payload.aps.event === 'end'), 'finished: the lock screen is cleared');
 await sleep(500);
 ok((await fetch(at, { headers: ADMIN })).status === 404, 'and the phone’s address is deleted');
+
+// a reported haircut picture: only the super admin can read it
+const reports = `${DOCS}/pictureReports`;
+const file = (extra = {}) => fetch(`${DOCS}:commit`, { method: 'POST', headers: { Authorization: `Bearer ${SAM}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ writes: [{ update: { name: `projects/hampton-barbers/databases/(default)/documents/pictureReports/r${Object.keys(extra).length}`, fields: { shop: enc('hampton-vale'), look: enc('Skin fade'), why: enc('Not right'), uid: enc(uid.sam), ...extra } }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] }] }) }).then((r) => r.status);
+ok(await file() === 200, 'a customer can report a picture');
+ok(await file({ photo: enc('data:') }) === 403, 'but never send the picture with it');
+ok((await fetch(`${reports}/r0`, { headers: { Authorization: `Bearer ${SAM}` } })).status === 403, 'and nobody but the super admin can read reports');
 post.close();
 process.exit(report());
