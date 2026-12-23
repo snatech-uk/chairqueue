@@ -55,7 +55,7 @@ jobs:
         with: { name: android-pictures, path: shots/ }
 
   ios:
-    runs-on: macos-26
+    runs-on: macos-26-intel # the Apple silicon machines often have no free slot, and a job is dropped after 15 minutes
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
