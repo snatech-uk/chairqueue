@@ -34,6 +34,7 @@
     "test:prices": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-shop-prices.mjs .check\"",
     "test:business": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"node scripts/test-business.mjs\"",
     "test:business-ui": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-business-ui.mjs .check\"",
+    "test:app-alerts": "FCM_URL=http://127.0.0.1:4777 firebase emulators:exec --config firebase.alt-ports.json --only auth,firestore,functions --project hampton-barbers \"HB_AUTH=9391 HB_FS=8391 HB_FN=5391 node --import ./scripts/ports.mjs scripts/test-app-alerts.mjs\"",
     "test:app": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_DIST=dist-app HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-app.mjs .check\"",
     "test:attack": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-attack.mjs\""
   },
