@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: app-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false # a Mac machine is slow to get, so let a run that has one finish
 
 env:
   # The website's public Firebase settings (the same ones every visitor's browser receives).

@@ -10,9 +10,20 @@ words() { adb shell uiautomator dump /sdcard/w.xml > /dev/null 2>&1; adb shell c
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb logcat -c
 adb shell am start -W -n $A/.MainActivity
-sleep 15
+# A machine that has only just started can be slow, or show its own "isn't responding" box on top: give the
+# app up to a minute, and say what was on screen if it never shows.
+for _ in $(seq 12); do
+  sleep 5
+  words > shots/1-shops.xml
+  grep -q "Barber shops" shots/1-shops.xml && break
+  echo "Not on the first screen yet. Showing: $(grep -oE '(text|content-desc|package)="[^"]+"' shots/1-shops.xml | sort -u | head -20 | tr '\n' ' ')"
+  if grep -q "isn't responding\|isn&apos;t responding" shots/1-shops.xml; then
+    if grep -qi "ChairQueue isn" shots/1-shops.xml; then echo "The app itself stopped responding"; exit 1; fi
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
+    adb shell am start -n $A/.MainActivity > /dev/null
+  fi
+done
 shot 1-shops
-words > shots/1-shops.xml
 for t in "Shops" "My ticket" "Scan" "Loyalty" "More" "Barber shops"; do grep -q "$t" shots/1-shops.xml || { echo "MISSING on the first screen: $t"; adb logcat -d | grep -iE "capacitor|chairqueue|AndroidRuntime" | tail -60; exit 1; }; done
 # Tap "More" on the phone's own tab bar.
 at=$(grep -o 'content-desc="More"[^>]*bounds="[^"]*"' shots/1-shops.xml | grep -o '\[[0-9,]*\]' | tr -d '[]' | tr '\n' ',')
