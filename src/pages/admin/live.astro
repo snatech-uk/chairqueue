@@ -646,7 +646,7 @@ const icons = {
     else if (d.finish) finishAndPay(desk, tab, d.finish, services, toast);
     else if (d.uncall) once(() => desk.act(tab, (b, now) => uncall(b, d.uncall!, now)));
     // To ring a customer who is in the queue. Looked up one at a time, only when asked for.
-    else if (d.contact) customerContact(d.contact).then((c) => (c?.mobile ? toast(`${c.name}: ${c.mobile}`, { label: 'Call', run: () => { location.href = `tel:${c.mobile}`; } }) : toast('No mobile number is held for this customer.')), () => toast('Could not get the number. Check the connection and try again.'));
+    else if (d.contact) customerContact(tab, d.contact).then((c) => (c?.mobile ? toast(`${c.name}: ${c.mobile}`, { label: 'Call', run: () => { location.href = `tel:${c.mobile}`; } }) : toast('No mobile number is held for this customer.')), () => toast('Could not get the number. Check the connection and try again.'));
     else if (d.brkOn) once(() => desk.act(tab, (b, now) => setBarber(b, d.brkOn!, { brk: true }, now)));
     else if (d.brkOff) once(() => desk.act(tab, (b, now) => setBarber(b, d.brkOff!, { brk: false }, now)));
     else if (d.off) once(() => desk.act(tab, (b, now) => setBarber(b, d.off!, { on: false }, now)));

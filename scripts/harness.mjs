@@ -133,3 +133,17 @@ export async function saveSettings(pg, values) {
   await submit(pg, '[data-settings]');
   await sleep(1500);
 }
+
+// The Team tab: "Add a person" opens a dialog with their name, email, role and (for a barber) chair.
+export async function addLogin(pg, { name, email, password, role, b }) {
+  await pg.bringToFront(); // a background tab does not run visibility polling
+  await pg.waitForSelector('[data-new-person]', { visible: true, timeout: 15000 });
+  await tap(pg, '[data-new-person]');
+  await pg.waitForSelector('[data-person-dlg][open]', { timeout: 10000 });
+  await setValue(pg, '[data-person-form] [data-pd-role]', role);
+  await setValue(pg, '[data-person-form] input[name=name]', name);
+  await setValue(pg, '[data-person-form] input[name=email]', email);
+  await setValue(pg, '[data-person-form] input[name=password]', password);
+  if (b) await setValue(pg, '[data-person-form] [data-pd-b]', b);
+  await submit(pg, '[data-person-form]');
+}

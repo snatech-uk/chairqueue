@@ -1,6 +1,6 @@
 // The test shop every chapter starts from, on the Firebase emulators only: an owner, named
 // barbers, the three shops' details, and a customer account or two.
-import { open, signIn, waitText, setValue, submit, tap, sleep, newAccount } from '../harness.mjs';
+import { renameBarber, open, signIn, waitText, setValue, submit, tap, sleep, newAccount } from '../harness.mjs';
 import { LAPTOP } from './kit.mjs';
 
 export const DOCS = 'http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents';
@@ -25,11 +25,11 @@ export async function openDesk(browser, { walkIns = [], seat = 0, shop = '' } = 
   await newAccount('owner@test.local');
   const D = await open(await browser.createBrowserContext(), `/admin/live/?emulator${shop ? `&shop=${shop}` : ''}`, LAPTOP, 'desk');
   await signIn(D, '#qd-signin');
-  await waitText(D, '#qd-account', /Signed in as owner@test\.local/);
+  await waitText(D, '[data-hd-email]', /owner@test\.local/);
   await D.waitForSelector('[data-open]', { timeout: 20000 });
   await tap(D, '[data-open]');
   await waitText(D, '#qd-status', /Live for everyone/);
-  for (const [id, nm] of Object.entries(BARBERS)) { await setValue(D, `[data-barber="${id}"] input[data-f="name"]`, nm); await sleep(400); }
+  for (const [id, nm] of Object.entries(BARBERS)) { await renameBarber(D, id, nm); await sleep(400); }
   for (const nm of walkIns) { await setValue(D, '[data-add] input', nm); await submit(D, '[data-add]'); await sleep(500); }
   for (const b of Object.keys(BARBERS).slice(0, seat)) { await tap(D, `[data-call="${b}"]`); await sleep(600); }
   return D;

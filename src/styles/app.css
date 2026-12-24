@@ -67,8 +67,8 @@
 .cq-hd__mnav a[aria-current] { color: var(--cq-accent); background: var(--cq-accent-soft); font-weight: 600; }
 .cq-hd__foot { display: grid; gap: .4rem; padding: .5rem .25rem .25rem; border-top: 1px solid var(--cq-line); margin-top: .3rem; }
 /* Wide screens show the main links in the bar itself; the menu then holds the account only. */
-@media (min-width: 1000px) { .cq-hd__mnav a { display: none; } .cq-hd__mnav:has(a) { padding: 0; } }
-@media (max-width: 999px) {
+@media (min-width: 1100px) { .cq-hd__mnav a { display: none; } .cq-hd__mnav:has(a) { padding: 0; } }
+@media (max-width: 1099px) {
   .cq-hd__nav { display: none; }
   .cq-hd__burger { display: inline-grid; }
 }

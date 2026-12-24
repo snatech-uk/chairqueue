@@ -461,7 +461,7 @@ service cloud.firestore {
           && isShop(request.resource.data.shop)
           && request.resource.data.b is string && request.resource.data.b.size() <= 40
           && request.resource.data.role in ['admin', 'coadmin', 'barber', 'desk', 'staff']
-          && request.resource.data.get('perms', []) is list && request.resource.data.get('perms', []).size() <= 5
+          && request.resource.data.get('perms', []) is list && request.resource.data.get('perms', []).size() <= 6
           && request.resource.data.get('perms', []).toSet().difference(['queue', 'chair', 'reports', 'team', 'settings', 'prices'].toSet()).size() == 0
           // A custom login has at least one permission, and only shop logins can be co-admins.
           && (request.resource.data.role != 'staff' || request.resource.data.get('perms', []).size() >= 1)
@@ -476,6 +476,17 @@ service cloud.firestore {
         && ((isOwner() && (request.resource.data.role != 'admin' || resource.data.role == 'admin' || signedOwner(request.resource.data)))
           || (manages(resource.data) && manages(request.resource.data)));
       allow delete: if uid != request.auth.uid && (isOwner() || manages(resource.data));
+
+      // Which of their business's shops this person is working at now. Each login writes only its
+      // own, and only for a shop it covers. It decides whose customers it may look up (below).
+      match /now/shop {
+        allow get, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if isStaff() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['shop', 'at'])
+          && request.resource.data.shop is string && isShop(request.resource.data.shop)
+          && request.resource.data.at is int
+          && covers(myStaff(), request.resource.data.shop);
+      }
     }
 
     // A customer's own details: first name, email and mobile, nothing else. Only the customer
@@ -541,11 +552,19 @@ service cloud.firestore {
       // Staff can open one customer's record (to ring them, or to name a loyalty card) only when
       // that customer is in their own shop's queue today or holds a loyalty card there.
       function boardOf(shop) { return /databases/$(database)/documents/boards/$(shop); }
-      function servedHere() {
-        return isStaff() && worksAt(myStaff().shop)
-          && ((exists(boardOf(myStaff().shop)) && uid in get(boardOf(myStaff().shop)).data.t)
-            || exists(/databases/$(database)/documents/boards/$(myStaff().shop)/loyalty/$(uid)));
+      // The shop they are working at now: their own, or the branch of their business they noted
+      // in staff/{uid}/now/shop (checked again here, in case their access has changed since).
+      function nowPath() { return /databases/$(database)/documents/staff/$(request.auth.uid)/now/shop; }
+      function workShop() { return exists(nowPath()) ? get(nowPath()).data.shop : myStaff().shop; }
+      // Written with as few look-ups as possible: the database allows ten for one request.
+      function bizNow(shop) { return get(shopPath(shop)).data.get('biz', shop); }
+      function servedAt(d, shop) {
+        return ('queue' in permsOf(d) || 'chair' in permsOf(d))
+          && (d.shop == shop || (wholeBiz(d) && bizNow(shop) == bizNow(d.shop)))
+          && (uid in get(boardOf(shop)).data.t
+            || exists(/databases/$(database)/documents/boards/$(shop)/loyalty/$(uid)));
       }
+      function servedHere() { return isStaff() && servedAt(myStaff(), workShop()); }
       allow get: if request.auth != null && (request.auth.uid == uid || isOwner() || servedHere()
         || (isAccount() && exists(ownerPath()) && request.auth.uid in get(ownerPath()).data.get('admins', [])));
       allow list: if isOwner() && expired();

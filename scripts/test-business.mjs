@@ -68,6 +68,29 @@ refused(await patch(aRoam, 'boards/b-high', { online: false, updatedAt: now }, [
 refused(await patch(aOwner, 'boards/b-high', { note: 'hi', updatedAt: now }, ['note', 'updatedAt']), 'A’s owner cannot touch B’s queue');
 refused(await patch(bOwner, 'boards/a-north', { note: 'hi', updatedAt: now }, ['note', 'updatedAt']), 'B’s owner cannot touch A’s queue');
 
+// ---------- a customer's name and mobile, at the branch they are queueing at ----------
+const [cust, other] = await Promise.all(['cust', 'other'].map((n) => signUp(`${n}@biz.test`)));
+for (const c of [cust, other]) await put(ADMIN, `customers/${c.uid}`, { name: 'Sam', email: c.email, mobile: '07700900123', at: now, seen: now });
+const south = { ...Q.openToday(null, now), staff: { b1: { name: 'Jay', chair: 1, on: true, brk: false, done: 0, at: now } } };
+await put(ADMIN, 'boards/a-south', { ...south, seq: 1, t: { [cust.uid]: { n: 1, s: 'way', at: now, eta: 10, src: 'web' } } });
+const at = (who, shopId) => put(who, `staff/${who.uid}/now/shop`, { shop: shopId, at: now });
+for (const [who, name] of [[aOwner, 'A’s owner'], [aRoam, 'a login with all branches']]) {
+  allowed(await at(who, 'a-south'), `${name} notes they are at the other branch`);
+  allowed(await get(who, `customers/${cust.uid}`), `${name} can look up a customer in that branch’s queue`);
+  refused(await get(who, `customers/${other.uid}`), 'but not a customer who is not in it');
+  await put(ADMIN, `boards/a-south/loyalty/${other.uid}`, { at: now, stamps: 1, visits: 1, free: 0, last: now, lv: 'x' });
+  allowed(await get(who, `customers/${other.uid}`), `${name} can name the holder of that branch’s loyalty card`);
+  await del(ADMIN, `boards/a-south/loyalty/${other.uid}`);
+}
+refused(await at(aDesk, 'a-south'), 'a one-branch login cannot say it is at another branch');
+refused(await get(aDesk, `customers/${cust.uid}`), 'or look up that branch’s customers');
+refused(await at(bOwner, 'a-south'), 'B’s owner cannot say they are at an A shop');
+refused(await get(bOwner, `customers/${cust.uid}`), 'or look up A’s customers');
+refused(await put(aOwner, `staff/${aRoam.uid}/now/shop`, { shop: 'a-north', at: now }), 'nobody can write where someone else is working');
+await put(ADMIN, `staff/${aRoam.uid}`, login(aRoam, 'desk', 'a-north', { biz: 'biz-a' }));
+refused(await get(aRoam, `customers/${cust.uid}`), 'losing “All our shops” closes the other branch’s customers at once');
+await put(ADMIN, `staff/${aRoam.uid}`, login(aRoam, 'desk', 'a-north', { biz: 'biz-a', all: true }));
+
 // ---------- money ----------
 await put(ADMIN, 'boards/a-south/sales/s1', { n: 1, b: 'b1', bn: 'Jay', svc: 'Cut', price: 1500, pay: 'cash', at: now, day: '2026-12-21', by: aDesk.uid });
 await put(ADMIN, 'boards/a-south/private/pay', { rules: {}, updatedAt: now });
@@ -85,6 +108,7 @@ await del(ADMIN, `staff/${nb2.uid}`);
 await put(ADMIN, `staff/${aDesk.uid}`, login(aDesk, 'staff', 'a-north', { biz: 'biz-a', perms: ['queue', 'team', 'settings'] }));
 refused(await put(aDesk, `staff/${nb2.uid}`, login(nb2, 'staff', 'a-north', { biz: 'biz-a', perms: ['queue'], all: true })), 'a one-branch login cannot give anyone all branches');
 allowed(await put(aDesk, `staff/${nb2.uid}`, login(nb2, 'staff', 'a-north', { biz: 'biz-a', perms: ['queue'] })), 'it can add a login at its own branch');
+allowed(await put(aOwner, `staff/${nb2.uid}`, login(nb2, 'staff', 'a-north', { biz: 'biz-a', b: 'b1', perms: ['queue', 'chair', 'reports', 'team', 'settings', 'prices'] })), 'a custom login can have every permission ticked');
 refused(await put(aDesk, `staff/${nb1.uid}`, login(nb1, 'barber', 'a-south', { biz: 'biz-a', b: 'b3' })), 'but not change one at the other branch');
 await put(ADMIN, `staff/${aDesk.uid}`, login(aDesk, 'desk', 'a-north', { biz: 'biz-a' }));
 allowed(await listShop(aOwner, 'a-south'), 'A’s owner lists the team at every A branch');

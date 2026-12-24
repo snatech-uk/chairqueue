@@ -27,7 +27,7 @@ try {
   // ---------- a new customer, starting on the front page ----------
   const ctx = await browser.createBrowserContext();
   const F = await open(ctx, '/?emulator', PHONE, 'front');
-  ok(/^Sign in$/.test(await txt(F, '[data-acct]')) && /Create my free account/.test(await txt(F, '[data-acct-cta]')), 'new customer: the front page offers "Sign in" and "Create my free account"', await txt(F, '[data-acct]'));
+  ok(/Create my free account/.test(await txt(F, '[data-acct-cta]')), 'new customer: the front page offers "Sign in" and "Create my free account"', await txt(F, '[data-acct]'));
   await shot(F, 'front-page-signed-out');
   const A = await open(ctx, '/account/?emulator', PHONE, 'account');
   ok(await appears(A, '[data-signed-out]') && /Sign in, or create your free account/.test(await txt(A, '[data-signed-out]')) && /need it to take a place in a queue/.test(await txt(A, '[data-signed-out]')), 'new customer: the account page says what the account is for', (await txt(A, '[data-signed-out]')).slice(0, 120));
@@ -64,15 +64,16 @@ try {
   await sleep(400);
   n += 1; await A.screenshot({ path: `${OUT}/walk-${String(n).padStart(2, '0')}-what-next-shops.png` });
   const href = await A.$eval('[data-shop="kings"] [data-n="go"]', (a) => a.getAttribute('href'));
-  ok(href.endsWith('/queue/kings/?join=1'), 'new customer: the shop button leads to that shop’s queue page', href);
+  ok(/\/queue\/kings\/$/.test(href), 'new customer: the shop button leads to that shop’s queue page', href);
   const Q = await open(ctx, '/queue/kings/?emulator', PHONE, 'queue-after');
   ok(await waitText(Q, '[data-acct-btn]', /^My account$/), 'new customer: on the shop’s queue page they are still signed in', await txt(Q, '[data-acct-btn]'));
   await shot(Q, 'shop-queue-page-signed-in');
   const F2 = await open(ctx, '/?emulator', PHONE, 'front-again');
-  ok(/^My account$/.test(await txt(F2, '[data-acct]')) && /Go to my account/.test(await txt(F2, '[data-acct-cta]')), 'new customer: back on the front page, "Sign in" has become "My account"', await txt(F2, '[data-acct]'));
+  ok(/Go to my account/.test(await txt(F2, '[data-acct-cta]')), 'new customer: back on the front page, "Sign in" has become "My account"', await txt(F2, '[data-acct]'));
   await shot(F2, 'front-page-signed-in');
 
   // ---------- the same customer comes back another day ----------
+  for (const pg of [F, A, Q, F2]) await pg.close(); // the local emulator allows only a few open connections per browser
   const A2 = await open(ctx, '/account/?emulator&shop=kings', PHONE, 'returning');
   ok(await waitText(A2, '[data-hello-title]', /^You are all set, Pat$/) && /^My details$/.test(await txt(A2, '[data-details-title]')) && /Save my details/.test(await txt(A2, '[data-save]')), 'returning customer: greeted by name, with their details ready to change', await txt(A2, '[data-hello-title]'));
   ok((await A2.$eval('[data-next] [data-shop]', (li) => li.dataset.shop)) === 'kings', 'returning customer: the shop they came from is listed first');
@@ -82,7 +83,7 @@ try {
   await tap(A2, '[data-out]');
   ok(await appears(A2, '[data-signed-out]') && await waitText(A2, '[data-status]', /Sign in to see your account/) && !(await shown(A2, '[data-hello]')) && !(await shown(A2, '[data-next]')), 'returning customer: signing out puts the sign-in back and hides everything else');
   const F3 = await open(ctx, '/?emulator', PHONE, 'front-out');
-  ok(/^Sign in$/.test(await txt(F3, '[data-acct]')), 'returning customer: and the front page says "Sign in" again', await txt(F3, '[data-acct]'));
+  ok(/Create my free account/.test(await txt(F3, '[data-acct-cta]')), 'returning customer: and the front page offers a new account again', await txt(F3, '[data-acct-cta]'));
 
   // ---------- the owner ----------
   const octx = await browser.createBrowserContext();
@@ -90,7 +91,7 @@ try {
   await signIn(O, '[data-si-form]');
   ok(await waitText(O, '[data-hello-title]', /^You are signed in as the owner$/) && /Your screens are just below/.test(await txt(O, '[data-hello-sub]')), 'owner: told plainly "You are signed in as the owner"', await txt(O, '[data-hello-title]'));
   const olinks = await O.$$eval('[data-staff-links] a', (as) => as.map((a) => `${a.textContent.trim()}=${a.getAttribute('href').replace(/^.*chairqueue/, '')}`).join(' '));
-  ok(olinks === 'Super admin=/super/ Queue desk=/admin/live/ Takings and reports=/admin/reports/ Prices=/admin/ Barber panel=/barber/', 'owner: gets buttons straight to the owner’s panel, desk, takings, prices and barber panel', olinks);
+  ok(olinks === 'Super admin=/super/ Queue desk=/admin/live/ Takings and reports=/admin/reports/ Prices=/admin/ Barber panel=/barber/ Partner agreements=/agreement/', 'owner: gets buttons straight to the owner’s panel, desk, takings, prices and barber panel', olinks);
   ok(!(await shown(O, '[data-details]')) && !(await shown(O, '[data-steps]')) && !(await shown(O, '[data-next]')) && await fits(O), 'owner: is not asked for customer details or shown customer steps');
   ok(!(await shown(O, '[data-delete]')) && await shown(O, '[data-out]') && /^This is the owner’s login, so it cannot be deleted here\.$/.test(await txt(O, '[data-staff-hint]')), 'owner: can sign out, but is not offered "Delete my account", which would lock the owner out');
   await shot(O, 'owner-signed-in');

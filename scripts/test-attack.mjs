@@ -40,7 +40,7 @@ try {
     ['desk', '/super/', 'the front desk on super admin'],
     ['money', '/barber/', 'a takings-only login on the barber panel'],
     ['owner', '/super/', 'a shop owner on super admin'],
-    ['owner', '/admin/', 'a shop owner on the ChairQueue price list'],
+    ['desk', '/admin/', 'the front desk on the price list'],
   ];
   for (const [who, p, label] of wrong) {
     const pg = await page(who, p);
@@ -98,6 +98,22 @@ try {
     await pg.goBack({ waitUntil: 'load' }).catch(() => {});
     await sleep(3000);
     ok(!/Walk-in|Maximilian/.test(await txt(pg, 'main')), 'sign out: the back button does not show the queue any more', (await txt(pg, 'main')).slice(0, 160));
+    await c.close();
+  }
+
+  // ---------- 3b. A weak connection never changes who someone is ----------
+  {
+    const c = await browser.createBrowserContext();
+    const pg = await signInPage(c, 'desk');
+    await waitText(pg, '[data-hd-me]', /Front desk/);
+    const cdp = await pg.createCDPSession();
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setBlockedURLs', { urls: ['*127.0.0.1:8080*'] });
+    await pg.reload({ waitUntil: 'load' });
+    await sleep(14000); // long enough for a read to give up
+    ok(!(await pg.$('.cq-guard')) && !/Customer/.test(await txt(pg, '[data-hd-me]')), 'weak connection: the front desk is not told they are a customer', await txt(pg, '[data-hd-me]'));
+    await cdp.send('Network.setBlockedURLs', { urls: [] });
+    ok(await waitText(pg, '[data-queue]', /Maximilian|Walk-in/, 40000) && /Front desk/.test(await txt(pg, '[data-hd-me]')), 'weak connection: the desk carries on by itself when the internet returns', (await txt(pg, '[data-queue]')).slice(0, 120));
     await c.close();
   }
 

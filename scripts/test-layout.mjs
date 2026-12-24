@@ -14,7 +14,7 @@ import path from 'node:path';
 
 const OUT = path.resolve(process.argv[2] ?? '.check', 'layout');
 await mkdir(OUT, { recursive: true });
-const DIST = path.resolve('dist'), ORIGIN = process.env.HB_ORIGIN ?? 'http://127.0.0.1:4599';
+const DIST = path.resolve(process.env.HB_DIST ?? 'dist'), ORIGIN = process.env.HB_ORIGIN ?? 'http://127.0.0.1:4599';
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.vtt': 'text/vtt', '.mp4': 'video/mp4', '.json': 'application/json' };
 const WIDTHS = (process.env.LAYOUT_WIDTHS ?? '360,390,768,1024,1440,1920').split(',').map(Number);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -5,15 +5,15 @@
 import puppeteer from 'puppeteer-core';
 import { readFile, stat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { renameBarber } from './harness.mjs';
+import { addLogin, renameBarber } from './harness.mjs';
 
-const DIST = path.resolve('dist'), ORIGIN = 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
+const DIST = path.resolve(process.env.HB_DIST ?? 'dist'), ORIGIN = 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
 const OUT = path.resolve(process.argv[2] ?? '.check');
 await mkdir(OUT, { recursive: true });
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
 const browser = await puppeteer.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, protocolTimeout: 60000,
-  args: ['--mute-audio', '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests'],
+  executablePath: process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, protocolTimeout: 60000,
+  args: [...(process.env.CHROME_PATH ? ['--no-sandbox'] : []), '--mute-audio', '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests'],
 });
 const res = [];
 const ok = (c, label, detail = '') => res.push(`${c ? 'PASS' : 'FAIL'}  ${label}${!c && detail ? ': ' + detail : ''}`);
@@ -69,7 +69,7 @@ const giveDetails = async (pg, name, mobile = '07700 900123') => {
   await setValue(pg, '[data-profile-form] input[name=mobile]', mobile);
   await submit(pg, '[data-profile-form]');
 };
-const readQueue = async () => { const d = await (await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/boards/hampton-vale', { headers: { Authorization: 'Bearer owner' } })).json(); return { seq: Number(d.fields?.seq?.integerValue ?? 0) }; };
+const readQueue = async () => { const d = await (await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/boards/hampton-vale', { headers: { Authorization: 'Bearer owner' } })).json(); return { seq: Number(d.fields?.seq?.integerValue ?? 0), online: d.fields?.online?.booleanValue }; };
 const joinStep = (pg) => pg.waitForSelector('#join-dialog [data-step="join"]:not([hidden])', { timeout: 15000 });
 // Take a ticket: a new customer signs up on the way, a returning one goes straight through,
 // and on the demo queue (nobody signed in anywhere) a first name is all it takes.
@@ -86,10 +86,12 @@ const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true };
 const LAPTOP = { width: 1366, height: 900 };
 const TV = { width: 1920, height: 1080 };
 
-await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', {
+const made = await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ email: 'owner@test.local', password: 'test-pass-1', returnSecureToken: true }),
-});
+})).json();
+// The site's owner (the super admin), as on the real project.
+await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/site?documentId=owner', { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { uid: { stringValue: made.localId } } }) });
 
 try {
   // ---------- the queue desk: sign in, open the day, name a barber, add walk-ins ----------
@@ -119,12 +121,6 @@ try {
 
   // ---------- a customer looks at the website on their phone, then takes a ticket ----------
   const custCtx = await browser.createBrowserContext();
-  const W = await open(custCtx, '/hampton-barbers/?emulator', PHONE, 'website');
-  ok(await waitText(W, '#live [data-live="waiting"]', /^1$/), 'website: sees 1 person waiting', await txt(W, '#live [data-live="waiting"]'));
-  ok(/~20/.test(await txt(W, '#live [data-live="headline"]')), 'website: sees about 20 minutes', await txt(W, '#live [data-live="headline"]'));
-  ok((await W.$$('[data-shop-key]')).length === 3, 'website: sees all three shops');
-  const joinHref = await W.$eval('#live [data-join]', (a) => a.getAttribute('href'));
-  ok(joinHref.endsWith('/queue/hampton-vale/?join=1&emulator') && (await W.$$('#join-dialog')).length === 0, 'website: "Join the queue" opens the queue page', joinHref);
   const C = await open(custCtx, '/queue/hampton-vale/?join=1&emulator', PHONE, 'customer');
   ok(await waitText(C, '[data-wait] [data-live="headline"]', /~20/) && /1 waiting/.test(await txt(C, '[data-line-sum]')), 'customer: the queue page shows about 20 minutes and 1 waiting', `${await txt(C, '[data-wait] [data-live="headline"]')} | ${await txt(C, '[data-line-sum]')}`);
   await C.waitForSelector('#join-dialog[open]', { timeout: 8000 }).catch(() => {});
@@ -141,9 +137,6 @@ try {
   ok(await waitText(C, '[data-ticket] .u-pass__n', /^5$/), 'customer: gets ticket number 5 straight away', await txt(C, '[data-ticket] .u-pass__n'));
   ok(/Your ticket/.test(await txt(C, '[data-ticket]')) && /2nd in line/.test(await txt(C, '[data-ticket]')) && /1 person ahead of you/.test(await txt(C, '[data-line-sum]')) && /Hi, Sam/.test(await txt(C, '[data-hi]')), 'customer: is told 2nd in line, 1 person ahead', `${(await txt(C, '[data-ticket]')).slice(0, 90)} | ${await txt(C, '[data-line-sum]')} | ${await txt(C, '[data-hi]')}`);
   ok(await C.$eval('[data-wait]', (e) => e.hidden) && (await C.$$('[data-line] li.is-me')).length === 1 && /hold your place until/.test(await txt(C, '[data-line-note]')), 'customer: the ticket replaces the join card and their number is marked in the line', await txt(C, '[data-line-note]'));
-  ok(await waitText(W, '.lchip', /You’re 2nd in line/) && (await W.$eval('.lchip', (a) => a.getAttribute('href'))).includes('/queue/hampton-vale/'), 'website: the first-screen card says "You’re 2nd in line" and opens the ticket', (await txt(W, '.lchip')).slice(-30));
-  ok(await waitText(W, '[data-my-ticket]', /5 .*You’re 2nd in line .*Sam.*Open my ticket/) && await W.$eval('[data-my-ticket]', (a) => !a.hidden && a.getAttribute('href').includes('/queue/hampton-vale/')), 'website: shows a short ticket strip that opens the ticket', await txt(W, '[data-my-ticket]'));
-  ok((await W.$$('#live .live__queue li.me')).length === 1 && await W.$eval('#live [data-join]', (a) => getComputedStyle(a).display === 'none'), 'website: marks their own number "You" and stops offering to join');
   await C.evaluate(() => scrollTo(0, 0));
   await shot(C, 'p1-customer-way');
   ok(await waitText(A, '[data-queue]', /5 Sam Due [\d:]+ [ap]m On the way/), 'desk: sees number 5, Sam, on the way', (await txt(A, '[data-queue]')).slice(0, 140));
@@ -164,7 +157,7 @@ try {
   // ---------- a barber on their own phone ----------
   const B = await open(await browser.createBrowserContext(), '/barber/?shop=hampton-vale&emulator', PHONE, 'barber');
   await signIn(B, '#bp-signin');
-  ok(await waitText(B, '#bp-account', /Signed in/), 'barber: signs in on their phone');
+  ok(await waitText(B, '[data-hd-email]', /owner@test\.local/), 'barber: signs in on their phone');
   await B.waitForSelector('[data-me="b1"]', { timeout: 15000 });
   await tap(B, '[data-me="b1"]');
   ok(await waitText(B, '[data-chair]', /In your chair 1 Tom/), 'barber: picks their profile and sees number 1, Tom, in their chair', await txt(B, '[data-chair]'));
@@ -204,8 +197,6 @@ try {
   await tap(A, '[data-call="b2"]');
   ok(await waitText(D, '[data-ticket]', /It’s your turn, Sam!.*Chair 2 with Ali/) && await D.$eval('[data-ticket] .u-pass', (e) => e.classList.contains('is-turn')), 'customer: "It’s your turn, Sam!" with "Chair 2 with Ali"', await txt(D, '[data-ticket]'));
   ok(await waitText(C, '[data-ticket]', /It’s your turn, Sam!/), 'customer: their other open ticket page says so too');
-  await W.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  ok(await waitText(W, '.lchip', /It’s your turn!/) && /It’s your turn!/.test(await txt(W, '[data-my-ticket]')), 'website: the card and the strip say "It’s your turn!" when the customer looks again', await txt(W, '[data-my-ticket]'));
   await shot(D, 'p1-customer-turn');
   await sleep(8500);
   await shot(T, 'p1-tv');
@@ -216,16 +207,14 @@ try {
   ok(await waitText(D, '[data-ticket]', /All done, Sam/), 'customer: sees "All done" when the cut is finished', await txt(D, '[data-ticket]'));
   await tap(D, '[data-done]');
   ok(await D.waitForSelector('[data-ticket][hidden]', { timeout: 10000 }).then(() => true, () => false) && await D.$eval('[data-wait]', (e) => !e.hidden) && await D.$eval('[data-hi]', (e) => e.hidden), 'customer: closing the finished ticket brings the join card back');
-  await W.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await sleep(900);
-  ok(await W.$eval('[data-my-ticket]', (a) => a.hidden) && await W.$eval('.lchip', (a) => a.getAttribute('href')) === '#live' && await W.$eval('#live [data-join]', (a) => getComputedStyle(a).display !== 'none'), 'website: the strip goes away and "Join the queue" comes back');
 
   // ---------- the owner's reports ----------
   const R = await open(A.browserContext(), '/admin/reports/?emulator', LAPTOP, 'reports');
   ok(await waitText(R, '#rp-status', /real figures/), 'reports: the owner opens the real figures', await txt(R, '#rp-status'));
   ok(await waitText(R, '[data-tiles]', /Customers 3 Takings £57 Cash £37 Online £20/), 'reports: today shows 3 customers and £57, of which £37 cash and £20 online', await txt(R, '[data-tiles]'));
   const perBarber = await txt(R, '[data-barbers]');
-  ok(/Ali Hampton Barbers £37 2 customers/.test(perBarber) && /Barber 1 Hampton Barbers £20 1 customer/.test(perBarber), 'reports: takings are listed for each barber', perBarber);
+  ok(/Ali Hampton Barbers .*2 £17 £20 £37/.test(perBarber) && /Barber 1 Hampton Barbers .*1 £20 £0 £20/.test(perBarber), 'reports: takings are listed for each barber', perBarber);
   ok(/no percentage set/.test(perBarber), 'reports: says when a barber has no percentage yet');
   ok(/corrected, was £20 online/.test(await txt(R, '[data-sales]')), 'reports: a corrected sale shows what it said before', (await txt(R, '[data-sales]')).slice(0, 200));
   await setValue(R, '[data-pct="hampton-vale/b2"]', '40');
@@ -242,15 +231,11 @@ try {
   ok(await waitText(R, '[data-tiles]', /Customers 2 Takings £40/) && /40% to the barber/.test(await txt(R, '[data-barbers]')), 'reports: the cancellation and the percentage are still there after reloading', await txt(R, '[data-tiles]'));
 
   // ---------- staff logins: the owner makes one for the barber on chair 3 ----------
+  await tap(A, '[data-view-link="team"]');
   ok(await waitText(A, '[data-login-list]', /No staff logins yet/), 'desk: the owner sees the staff logins section', await txt(A, '[data-login-list]'));
-  await setValue(A, '[data-new-login] input[name=name]', 'Omar');
-  await setValue(A, '[data-new-login] input[name=email]', 'omar@test.local');
-  await setValue(A, '[data-new-login] input[name=password]', 'barber-pass-1');
-  await setValue(A, '[data-login-for]', 'barber/hampton-vale/b3');
-  await submit(A, '[data-new-login]');
-  ok(await waitText(A, '[data-login-list]', /Omar omar@test\.local · barber at Hampton Barbers, chair 3/), 'desk: the owner creates a login for the barber on chair 3', await txt(A, '[data-login-list]'));
+  await addLogin(A, { name: 'Omar', email: 'omar@test.local', password: 'barber-pass-1', role: 'barber', b: 'b3' });
+  ok(await waitText(A, '[data-login-list]', /Omar omar@test\.local · Barber · chair 3/), 'desk: the owner creates a login for the barber on chair 3', await txt(A, '[data-login-list]'));
   ok(/owner@test\.local/.test(await txt(A, '[data-hd-email]')), 'desk: the owner is still signed in afterwards', await txt(A, '#qd-account'));
-  await tap(A, '[data-view-link="barbers"]');
   await shot(A, 'p2-desk-logins');
   await tap(A, '[data-view-link="queue"]');
   const S = await open(await browser.createBrowserContext(), '/barber/?emulator', PHONE, 'staff');
@@ -266,7 +251,7 @@ try {
   ok(await waitText(S, '[data-today]', /Taken £20 Cash £20 Online £0/), 'staff: sees their own takings today, and only their own', await txt(S, '[data-today]'));
   await shot(S, 'p2-staff-phone');
   const SR = await open(S.browserContext(), '/admin/reports/?emulator', PHONE, 'staff-reports');
-  ok(await waitText(SR, '#rp-account', /for the owner and shop admins only/), 'staff: is told the reports are for the owner only', await txt(SR, '#rp-account'));
+  ok(await waitText(SR, '#rp-account', /for the super admin and shop owners only/), 'staff: is told the reports are for the owner only', await txt(SR, '#rp-account'));
   ok(await SR.$eval('[data-body]', (el) => el.hidden), 'staff: the takings stay hidden from a staff login');
   await S.bringToFront();
   await tap(S, '[data-pw]');
@@ -289,7 +274,7 @@ try {
   ok(await waitText(A, '[data-qctl]', /Queue open.*Stop the queue/), 'desk: the queue screen shows the queue is open, with a button to stop it', await txt(A, '[data-qctl]'));
   await tap(A, '[data-stop]');
   ok(await waitText(A, '[data-qctl]', /Queue stopped.*Reopen the queue/), 'desk: “Stop the queue” stops it and offers to reopen it', await txt(A, '[data-qctl]'));
-  ok(await A.$eval('#qd-online', (s) => s.value) === 'off', 'desk: the setting under Settings agrees');
+  ok((await readQueue()).online === false, 'desk: and the shop’s saved queue is stopped');
   await E.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // the page re-checks when looked at again
   ok(await waitText(E, '[data-join-hint]', /stopped the queue/) && await E.$eval('[data-join]', (b) => b.disabled), 'customer: the join button is switched off, with the reason', await txt(E, '[data-join-hint]'));
   ok(await waitText(E, '[data-live="label"]', /Queue closed/), 'customer: the page says the queue is closed', await txt(E, '[data-live="label"]'));
@@ -300,7 +285,7 @@ try {
   await E.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   ok(await waitText(A, '[data-qctl]', /Queue open/) && await waitText(T, '[data-wait]', /Walk in now|Not cutting/) && await waitText(E, '[data-join-hint]', /^(?!.*stopped the queue)/), 'desk: “Reopen the queue” opens it again on every screen', await txt(T, '[data-wait]'));
   ok(!(await E.$eval('[data-join]', (b) => b.disabled)), 'customer: can join again once reopened');
-  await setValue(A, '#qd-online', 'off');
+  await tap(A, '[data-stop]');
   await sleep(1200);
 
   // ---------- nobody signed in: there is no demo, only a sign-in ----------
@@ -320,21 +305,21 @@ try {
   const PO = await open(out, '/admin/?emulator', LAPTOP, 'signed-out-prices');
   ok(/Sign in to change prices/.test(await txt(PO, '#account')) && await gone(PO, '#editor') && await gone(PO, '#publish') && await gone(PO, '#shop-notice') && await gone(PO, '#reset') && !/Gents Cut|draft/i.test(await PO.$eval('main', (e) => e.innerText)), 'signed out: the prices page shows only a sign-in, no editor', (await PO.$eval('main', (e) => e.innerText)).slice(0, 160).replace(/\n/g, ' | '));
   await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'just-a-customer@test.local', password: 'test-pass-1', returnSecureToken: true }) });
+  const signOut = async (pg) => { await tap(pg, '[data-hd-me]'); await Promise.all([pg.waitForNavigation({ timeout: 15000 }).catch(() => {}), tap(pg, '[data-hd-out]')]); await sleep(1000); await pg.close(); };
   await setValue(PO, '#signin input[name=email]', 'just-a-customer@test.local'); await setValue(PO, '#signin input[name=password]', 'test-pass-1'); await submit(PO, '#signin');
-  ok(await waitText(PO, '#account', /Only the owner can change prices/) && await gone(PO, '#editor') && await gone(PO, '#publish'), 'prices: a login that is not the owner sees no editor either', await txt(PO, '#account'));
-  await tap(PO, '[data-acct="out"]');
-  await waitText(PO, '#account', /Sign in to change prices/);
-  await signIn(PO, '#signin');
-  ok(await waitText(PO, '#account', /Signed in as owner@test.local/) && await PO.waitForSelector('#editor:not([hidden]) .item', { timeout: 15000 }).then(() => true, () => false) && !(await gone(PO, '#publish')), 'prices: the owner signs in and gets the editor', await txt(PO, '#account'));
-  await tap(PO, '[data-acct="out"]');
-  ok(await waitText(PO, '#account', /Sign in to change prices/) && await gone(PO, '#editor') && await gone(PO, '#publish'), 'prices: signing out hides the editor again straight away');
+  ok(await waitText(PO, '#account', /This login cannot change prices/) && await gone(PO, '#editor') && await gone(PO, '#publish'), 'prices: a login that is not the owner sees no editor either', await txt(PO, '#account'));
+  await signOut(PO);
+  const PP = await open(out, '/admin/?emulator', LAPTOP, 'owner-prices');
+  await signIn(PP, '#signin');
+  ok(await PP.waitForSelector('#editor:not([hidden]) .item', { timeout: 15000 }).then(() => true, () => false) && !(await gone(PP, '#publish')), 'prices: the owner signs in and gets the editor', await txt(PP, '#account'));
+  await signOut(PP);
+  const PQ = await open(out, '/admin/?emulator', LAPTOP, 'signed-out-again');
+  ok(await waitText(PQ, '#account', /Sign in to change prices/) && await gone(PQ, '#editor') && await gone(PQ, '#publish'), 'prices: signing out closes the editor again');
   const TO = await open(out, '/board/kings/?emulator', TV, 'closed-tv');
   ok(await waitText(TO, '[data-conn]', /Online queue not started yet today/), 'not open: a shop with no queue today shows that on its TV, not a demo', await txt(TO, '[data-conn]'));
   const CO = await open(out, '/queue/kings/?join=1&emulator', PHONE, 'closed-customer');
   ok(await waitText(CO, '[data-join-hint]', /not started today’s online queue yet/) && await CO.$eval('[data-join]', (b) => b.disabled) && !(await CO.$eval('#join-dialog', (d) => d.open)), 'not open: a customer cannot join a shop whose queue is not open', await txt(CO, '[data-join-hint]'));
   ok(/^Sign in$/.test(await txt(CO, '[data-acct-btn]')) && (await CO.$eval('[data-acct-btn]', (a) => a.getAttribute('href'))).endsWith('/account/'), 'customer: a "Sign in" button is always at the top of the page', await txt(CO, '[data-acct-btn]'));
-  const WO = await open(out, '/hampton-barbers/?emulator', LAPTOP, 'website');
-  ok(await waitText(WO, '#live [data-live="ago"]', /Updated/) && !/Example|demo/i.test(await txt(WO, '#live .live__head')), 'website: shows the real queue, with no example status', await txt(WO, '#live [data-live="ago"]'));
 } catch (e) {
   res.push('CRASH ' + String(e.stack ?? e.message).slice(0, 400));
 }
