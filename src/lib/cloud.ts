@@ -1,9 +1,10 @@
 // The Firebase side of the queue: sign-in, live updates and safe saves. Loaded only where it
 // is needed: staff pages, the shop TV, and a customer's page once they hold a ticket.
 import { initializeApp, getApps, deleteApp } from 'firebase/app';
-import { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, initializeAuth, inMemoryPersistence, updatePassword, GoogleAuthProvider, signInWithPopup, signInWithCredential, sendPasswordResetEmail, sendEmailVerification, deleteUser } from 'firebase/auth';
+import { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, initializeAuth, inMemoryPersistence, updatePassword, GoogleAuthProvider, signInWithPopup, signInWithCredential, sendPasswordResetEmail, sendEmailVerification, deleteUser, updateProfile, OAuthProvider, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, indexedDBLocalPersistence, browserLocalPersistence } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator, doc, collection, onSnapshot, runTransaction, setDoc, deleteDoc, deleteField, getDoc, getDocs, query, where, orderBy, limit, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { cleanBoard, londonDay, openToday, QueueError, type Board } from './board';
+import { APP } from './app';
 import { cleanRules, cleanSale, type PayRules, type Sale } from './sales';
 import { useEmulator, emulatorPorts, write } from './store';
 
@@ -16,7 +17,9 @@ function fb() {
   if (ready) return ready;
   if (!cfg.apiKey || !cfg.projectId) throw new Error('not-configured');
   const app = getApps()[0] ?? initializeApp(cfg);
-  const auth = getAuth(app);
+  // In the app, sign-in is kept in the phone's own storage; the website's helper window for it does
+  // not exist there (waiting for it would hang on iPhone).
+  const auth = APP ? initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] }) : getAuth(app);
   const db = getFirestore(app);
   if (useEmulator()) {
     connectAuthEmulator(auth, `http://127.0.0.1:${emulatorPorts().auth}`, { disableWarnings: true });
@@ -56,7 +59,8 @@ export const dropName = (shop: string, id: string) => deleteDoc(doc(fb().db, 'bo
 
 // Turn alerts: this phone's alert address, filed under the customer's own account at the shop
 // where they hold a ticket. The server deletes it when the ticket is over.
-export type AlertAddress = { endpoint: string; p256dh: string; auth: string; day: string; at: number; name: string; page: string; lead?: number };
+// A browser gives `endpoint` and two keys; the app gives `fcm` (and on iPhone `live`, for the lock screen).
+export type AlertAddress = ({ endpoint: string; p256dh: string; auth: string } | { fcm: string; live?: string }) & { day: string; at: number; name: string; page: string; lead?: number };
 const myAlert = async (shop: string) => {
   const { auth, db } = fb();
   await auth.authStateReady();
@@ -66,6 +70,8 @@ const myAlert = async (shop: string) => {
 export const saveAlert = async (shop: string, a: AlertAddress) => setDoc(await myAlert(shop), a, { merge: true });
 // Changes how many minutes before their turn the customer wants the first alert.
 export const setAlertLead = async (shop: string, lead: number) => setDoc(await myAlert(shop), { lead }, { merge: true });
+// The iPhone gave (or changed) the address of the queue place on its lock screen.
+export const setAlertLive = async (shop: string, live: string) => updateDoc(await myAlert(shop), { live });
 export const dropAlert = async (shop: string) => deleteDoc(await myAlert(shop));
 
 // ---------- saving ----------
@@ -427,7 +433,22 @@ export function onAccount(cb: (a: Account | null) => void) {
     cb(a);
   });
 }
+// In the app, Google's and Apple's own sign-in windows give a credential that Firebase then checks.
+type Way = 'google' | 'apple';
+async function nativeCredential(way: Way) {
+  const { nativeSignIn } = await import('./native');
+  const c = await nativeSignIn(way);
+  return { ...c, cred: way === 'google' ? GoogleAuthProvider.credential(c.idToken, c.accessToken || null) : new OAuthProvider('apple.com').credential({ idToken: c.idToken, rawNonce: c.nonce }) };
+}
+export async function appleSignIn() {
+  if (!APP) { const p = new OAuthProvider('apple.com'); p.addScope('email'); p.addScope('name'); await signInWithPopup(fb().auth, p); return; }
+  const { cred, name } = await nativeCredential('apple');
+  const { user } = await signInWithCredential(fb().auth, cred);
+  // Apple gives the name once, the first time: keep it so we never ask for it again.
+  if (name && !user.displayName) await updateProfile(user, { displayName: name.slice(0, 60) }).catch(() => { /* they can type it */ });
+}
 export async function googleSignIn() {
+  if (APP) { await signInWithCredential(fb().auth, (await nativeCredential('google')).cred); return; }
   const p = new GoogleAuthProvider();
   p.setCustomParameters({ prompt: 'select_account' });
   await signInWithPopup(fb().auth, p);
@@ -450,7 +471,31 @@ export async function recheckEmail(): Promise<boolean> {
   return u.emailVerified;
 }
 export const currentUid = () => fb().auth.currentUser?.uid ?? '';
-export const accountSignOut = () => signOut(fb().auth);
+export async function accountSignOut() {
+  await signOut(fb().auth);
+  if (APP) { const n = await import('./native'); await n.nativeSignOut().catch(() => { /* not signed in on the phone */ }); await n.endTicketExtras(); }
+}
+// Before an account is removed, Firebase wants a fresh sign-in. How this person signs in, and
+// whether they did so long enough ago to be asked again.
+export function signInWay(): { way: 'password' | Way; ask: boolean } {
+  const u = fb().auth.currentUser;
+  const ids = u?.providerData.map((p) => p.providerId) ?? [];
+  const way = ids.includes('apple.com') ? 'apple' : ids.includes('google.com') ? 'google' : 'password';
+  // Apple is always asked: only a fresh Apple sign-in lets us tell Apple the account is gone.
+  return { way, ask: (APP && way === 'apple') || Date.now() - Date.parse(u?.metadata.lastSignInTime ?? '') > 240_000 };
+}
+export async function signInAgain(password = ''): Promise<void> {
+  const u = fb().auth.currentUser!;
+  const { way } = signInWay();
+  if (way === 'password') { await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email ?? '', password)); return; }
+  if (!APP) { await reauthenticateWithPopup(u, way === 'google' ? new GoogleAuthProvider() : new OAuthProvider('apple.com')); return; }
+  const { cred, code } = await nativeCredential(way);
+  await reauthenticateWithCredential(u, cred);
+  // Apple asks apps to hand back their Apple sign-in when an account is deleted.
+  if (way === 'apple' && code) {
+    await fetch(`https://identitytoolkit.googleapis.com/v2/accounts:revokeToken?key=${cfg.apiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'apple.com', tokenType: '3', token: code, idToken: await u.getIdToken() }) }).catch(() => { /* the account is still removed */ });
+  }
+}
 // What to tell someone when signing in did not work.
 export function authMessage(e: unknown): string {
   const code = String((e as { code?: string }).code ?? '');
@@ -460,7 +505,8 @@ export function authMessage(e: unknown): string {
   if (code.includes('invalid-email') || code.includes('missing-email')) return 'That does not look like an email address.';
   if (code.includes('too-many-requests')) return 'Too many tries. Wait a few minutes and try again.';
   if (code.includes('popup-blocked')) return 'Your browser blocked the Google window. Allow pop-ups for this site and try again.';
-  if (code.includes('popup-closed') || code.includes('cancelled-popup')) return 'The Google window was closed before signing in.';
+  if (code.includes('popup-closed') || code.includes('cancelled-popup') || /cancell?ed|\b1001\b/i.test(String((e as Error)?.message ?? ''))) return 'The sign-in window was closed before signing in.';
+  if (code.includes('user-mismatch')) return 'That is a different account. Use the one you are signed in with.';
   if (code.includes('operation-not-allowed') || code.includes('unauthorized-domain')) return 'This way of signing in is not switched on yet. Use email and password for now.';
   if (code.includes('account-exists-with-different-credential')) return 'That email already has an account. Sign in with its email and password.';
   return 'That did not work. Check your internet connection and try again.';
@@ -541,6 +587,7 @@ export async function deleteMine(shops: string[]): Promise<void> {
     const b = await getDoc(ref);
     const t = b.exists() ? cleanBoard(b.data()).t[u.uid] : undefined;
     if (t && t.s !== 'chair') await updateDoc(ref, { [`t.${u.uid}`]: deleteField(), updatedAt: Date.now() }).catch(() => { /* the shop clears it at the end of the day */ });
+    await deleteDoc(doc(db, 'boards', shop, 'alerts', u.uid)).catch(() => { /* no turn alerts */ });
     await deleteDoc(doc(db, 'boards', shop, 'names', u.uid)).catch(() => { /* nothing stored */ });
     await dropCard(shop, u.uid, mobile).catch(() => { /* no loyalty card here */ });
   }
@@ -548,6 +595,7 @@ export async function deleteMine(shops: string[]): Promise<void> {
   await getDocs(collection(db, 'tryonUsers', u.uid, 'months')).then((snap) => Promise.all(snap.docs.map((d) => deleteDoc(d.ref).catch(() => { /* this month's */ }))), () => { /* none */ });
   await deleteDoc(doc(db, 'customers', u.uid));
   await deleteUser(u);
+  if (APP) { const n = await import('./native'); await n.nativeSignOut().catch(() => { /* not signed in on the phone */ }); await n.endTicketExtras(); }
 }
 
 // ---------- who may see money, and the shops' own details ----------
@@ -561,11 +609,12 @@ export async function moneyShops(all: string[]): Promise<string[]> {
   const mine = shopsFor(who.staff);
   return all.filter((s) => mine.includes(s));
 }
-export type ShopDetails = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: 'setup' | 'live' | 'paused'; queue: number; area: string; website: string };
+export type ShopDetails = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: 'setup' | 'live' | 'paused'; queue: number; area: string; website: string; geo?: [number, number] | null };
 const within = (x: number, max: number) => Math.min(max, Math.max(0, Math.round(x) || 0));
 export const saveShopDetails = (shop: string, d: ShopDetails) => setDoc(doc(fb().db, 'shops', shop), {
   name: d.name.trim().slice(0, 40), place: d.place.trim().slice(0, 160), phone: d.phone.trim().slice(0, 24), hours: d.hours.trim().slice(0, 200), directionsUrl: d.directionsUrl.trim().slice(0, 300), offer: within(d.offer, 50), tryOn: within(d.tryOn, 20), tryCap: within(d.tryCap, 5000), loyalty: d.loyalty >= 2 ? within(d.loyalty, 20) : 0,
   status: d.status, queue: d.queue ? 1 : 0, area: d.area.trim().slice(0, 40), website: d.website.trim().slice(0, 200), updatedAt: Date.now(),
+  ...(d.geo ? { lat: d.geo[0], lng: d.geo[1] } : { lat: deleteField(), lng: deleteField() }),
 }, { merge: true });
 // The super admin adds a new shop. It starts 'being set up': its owner signs the partner
 // agreement, then gets their login, and customers can join only once the shop is made live.
@@ -626,6 +675,23 @@ export async function tryOn(input: { shop: string; image: string; top?: string; 
 // Why a try-on did not work: 'member' (no free previews left), 'shop' (the shop's monthly limit),
 // 'off', 'details', 'photo', 'signin', or 'busy' for anything else.
 export const tryOnReason = (e: unknown): string => String((e as { details?: { reason?: string } }).details?.reason ?? 'busy');
+// "Report this picture": which haircut and what the person wrote, for the super admin. No picture is sent.
+export const reportPicture = (shop: string, look: string, why: string) => setDoc(doc(collection(fb().db, 'pictureReports')), { shop, look: look.slice(0, 120), why: why.trim().slice(0, 500), uid: fb().auth.currentUser!.uid, at: serverTimestamp() });
+export type PictureReport = { id: string; shop: string; look: string; why: string };
+export async function pictureReports(): Promise<PictureReport[]> {
+  const snap = await getDocs(query(collection(fb().db, 'pictureReports'), orderBy('at', 'desc'), limit(50)));
+  return snap.docs.map((d) => ({ id: d.id, shop: String(d.data().shop ?? ''), look: String(d.data().look ?? ''), why: String(d.data().why ?? '') }));
+}
+export const closePictureReport = (id: string) => deleteDoc(doc(fb().db, 'pictureReports', id));
+// The loyalty card in Apple Wallet or Google Wallet: the server makes and signs it.
+export async function addToWallet(shop: string, kind: 'apple' | 'google'): Promise<void> {
+  const { getFunctions, httpsCallable } = await import('firebase/functions');
+  fb();
+  const r = (await httpsCallable<Record<string, unknown>, { pass?: string; link?: string }>(getFunctions(getApps()[0], 'europe-west2'), kind === 'apple' ? 'walletApple' : 'walletGoogle')({ shop })).data;
+  const n = await import('./native');
+  if (r.pass) await n.cq.addPass({ data: r.pass });
+  else if (r.link) await n.openWeb(r.link);
+}
 // How many of their free previews the signed-in member has used, in total across every shop.
 export async function tryOnUsed(): Promise<number> {
   const { auth, db } = fb();

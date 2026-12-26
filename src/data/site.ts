@@ -317,7 +317,12 @@ const added: Shop[] = (typeof __CQ_ADDED_SHOPS__ === 'undefined' ? [] : __CQ_ADD
 // Every shop (live, being set up, or paused): every staff page, panel and queue uses this list.
 export const shops: Shop[] = [...allShops.filter((s) => !s.onHold), ...added];
 // The shops customers see listed (front page, their account, "our shops right now").
-export const listedShops: Shop[] = shops.filter((s) => (s.status ?? 'live') === 'live');
+// The made-up shop for the app stores' reviewers (functions/review.js): never listed to customers.
+export const REVIEW_SHOP = 'app-review';
+// Stands in for a shop the app does not know yet (added after this copy of the app was made).
+// public/any-shop.js puts the real shop's id, from the page's address, in its place.
+export const anyShop: Shop = { id: 'any-shop', path: 'any-shop', name: 'Barber shop', area: '', place: '', phone: '', hours: '', directionsUrl: '', geo: null, look: 'heritage', accent: '#d7263d', website: '/queue/any-shop/' };
+export const listedShops: Shop[] = shops.filter((s) => (s.status ?? 'live') === 'live' && s.id !== REVIEW_SHOP);
 // The product the shops run on, and who makes it.
 export const product = { name: 'ChairQueue', mark: 'CQ', by: 'SNA Tech', byUrl: 'https://snatech.co.uk' };
 // A shop's own website: its own address when it has one (Hampton Barbers: hamptonbarbers.uk,

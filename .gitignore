@@ -46,3 +46,12 @@ firestore-debug.log
 firebase-debug.log
 functions/.secret.local
 functions/.env.local
+dist-app/
+
+# the phone app's signing files: kept by SNA Tech, never in the repository
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+/shots/

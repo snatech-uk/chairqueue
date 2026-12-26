@@ -51,6 +51,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 </Base>
 
 <script>
+  import { giveFile } from '../lib/app';
   import { menu as defaults, type Category } from '../data/site';
   import { draftKey, fetchShopMenu, fetchTemplate, LEGACY_SHOP, TEMPLATE } from '../lib/menu';
   import { parseVisit, validOverride, type HoursOverride } from '../lib/visit';
@@ -235,11 +236,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   });
 
   document.getElementById('export')!.addEventListener('click', () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(tidy(state), null, 2)], { type: 'application/json' }));
-    a.download = `prices-${isTemplate() ? 'template' : target}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    giveFile(`prices-${isTemplate() ? 'template' : target}.json`, new Blob([JSON.stringify(tidy(state), null, 2)], { type: 'application/json' }));
   });
 
   // ---------- Publishing ----------

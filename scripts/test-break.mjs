@@ -268,7 +268,9 @@ try {
   ok(await waitText(M, '[data-msg]', /downloaded as a file/), 'my account: "Download my details" prepares the file', await txt(M, '[data-msg]'));
   const before = (await tickets()).length;
   await tap(M, '[data-delete]');
-  ok(await waitText(M, '[data-status]', /account and details have been deleted/), 'my account: "Delete my account" removes the account', await txt(M, '[data-status]'));
+  ok(await M.waitForSelector('[data-del-dialog][open]', { timeout: 10000 }).then(() => true, () => false), 'my account: "Delete my account" asks first');
+  await submit(M, '[data-del-form]');
+  ok(await waitText(M, '[data-status]', /account and details have been deleted/), 'my account: saying yes to "Delete my account" removes the account', await txt(M, '[data-status]'));
   await sleep(1200);
   ok((await tickets()).length === before - 1, 'my account: and gives up the place in the queue', `${before} -> ${(await tickets()).length}`);
   const left = await (await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/customers?pageSize=50', { headers: { Authorization: 'Bearer owner' } })).json();

@@ -2,6 +2,7 @@
 // about the customer's place in the queue that arrive even while the phone is locked).
 // The messages themselves are sent by the server (functions/turn-alerts.js) and shown by
 // the service worker (public/sw.js).
+import { APP } from './app';
 import { londonDay } from './board';
 import { read, write } from './store';
 import { cleanLead, LEAD_DEFAULT } from './alerts';
@@ -9,6 +10,10 @@ import { cleanLead, LEAD_DEFAULT } from './alerts';
 // The public half of the key the server signs alerts with (the private half is a server secret).
 export const VAPID_PUBLIC = 'BHVJyNo9txQvWLLndDpE2JVdAhMXHH5WGuuEw3KU0d_i8Xkg8nSiOw8LgUXAMiQe8V9a3C2j3LHQRO9Z9YHcF5U';
 const ALERTS_KEY = 'hb-alerts-v1'; // the ticket this phone has turned alerts on for
+// In the phone app, alerts come through the phone itself rather than a browser. Whether the person
+// allows them is asked of the phone once, then kept here so pages can read it straight away.
+let phone: import('./native').PushState = 'ask';
+const lookAtPhone = () => import('./native').then(async (n) => { if (!n.isNative()) return; phone = await n.pushState(); changed(); }).catch(() => { /* stays 'ask' */ });
 const LEAD_KEY = 'hb-alert-lead-v1'; // how many minutes before their turn this customer wants the first alert
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
@@ -35,20 +40,22 @@ export async function install(): Promise<boolean> {
   return outcome === 'accepted';
 }
 // Opened from the home screen, as an app (not in a browser tab).
-export const isApp = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+export const isApp = () => APP || matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 export const isIPhone = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 // 'yes': this phone can get turn alerts. 'add-first': an iPhone that can, once ChairQueue is
 // on its home screen (Apple only allows alerts from there). 'no': this browser cannot.
 export type AlertSupport = 'yes' | 'add-first' | 'no';
 export function alertSupport(): AlertSupport {
+  if (APP) return 'yes';
   if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) return 'yes';
   return isIPhone() && !isApp() ? 'add-first' : 'no';
 }
-export const alertsBlocked = () => 'Notification' in window && Notification.permission === 'denied';
+export const alertsBlocked = () => APP ? phone === 'denied' : 'Notification' in window && Notification.permission === 'denied';
 export function alertsOn(shop: string, id: string): boolean {
   const x = read<{ shop: string; id: string; day: string }>(ALERTS_KEY);
-  return Boolean(x && x.shop === shop && x.id === id && x.day === londonDay(Date.now())) && 'Notification' in window && Notification.permission === 'granted';
+  const mine = Boolean(x && x.shop === shop && x.id === id && x.day === londonDay(Date.now()));
+  return mine && (APP ? phone === 'granted' : 'Notification' in window && Notification.permission === 'granted');
 }
 
 const keyBytes = (b64url: string) => {
@@ -70,6 +77,19 @@ export async function setAlertLead(shop: string, id: string, mins: number): Prom
 // Asks the phone for permission, then gives the shop's queue this phone's alert address.
 export async function turnOnAlerts(shop: string, id: string, shopName: string): Promise<'on' | 'blocked' | 'failed'> {
   if (alertSupport() !== 'yes') return 'failed';
+  if (APP) {
+    try {
+      const n = await import('./native');
+      const fcm = await n.pushToken();
+      phone = await n.pushState();
+      if (!fcm) return 'blocked';
+      const now = Date.now();
+      const { saveAlert } = await import('./cloud');
+      await saveAlert(shop, { fcm, day: londonDay(now), at: now, name: shopName.slice(0, 60), page: location.pathname.slice(0, 160), lead: alertLead() });
+      write(ALERTS_KEY, { shop, id, day: londonDay(now) });
+      return 'on';
+    } catch { return 'failed'; }
+  }
   if (await Notification.requestPermission() !== 'granted') return 'blocked';
   try {
     const reg = await within(navigator.serviceWorker.ready, 8000);
@@ -94,6 +114,7 @@ export async function turnOffAlerts(shop: string): Promise<void> {
 // Shows a message from the open page itself, in the same place as the server's alerts, so
 // the two never pile up: a newer one replaces the older.
 export async function showHere(title: string, body: string): Promise<void> {
+  if (APP) return; // the page is open: the ticket itself says it, and the server's alert arrives on its own
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
     const reg = 'serviceWorker' in navigator ? await within(navigator.serviceWorker.getRegistration(`${base}/`), 1500) : null;
@@ -101,3 +122,4 @@ export async function showHere(title: string, body: string): Promise<void> {
     new Notification(title, { body, tag: 'cq-turn' });
   } catch { /* not supported */ }
 }
+if (APP) { lookAtPhone(); document.addEventListener('cq-resume', lookAtPhone); }

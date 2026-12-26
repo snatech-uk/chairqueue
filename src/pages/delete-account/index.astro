@@ -1,0 +1,54 @@
+---
+// How to delete a ChairQueue account, for anyone who no longer has the app. Google Play asks for
+// a public page like this one; it is linked from the store listing.
+import '../../styles/ui.css';
+import Base from '../../layouts/Base.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<Base current="privacy" title="Delete your account · ChairQueue" description="How to delete your ChairQueue account and everything we hold about you, in the app or on the website." themeColor="#f5f4f0">
+  <main id="main" class="ui">
+    <div class="u-phone u-prose">
+      <h1>Delete your ChairQueue account</h1>
+      <section class="u-panel">
+        <h2>Do it yourself, straight away</h2>
+        <ul>
+          <li><b>In the app:</b> tap More, then “Delete my account”.</li>
+          <li><b>On this website:</b> open <a class="u-link" href={`${base}/account/#delete`}>My account</a>, sign in, and press “Delete my account”.</li>
+        </ul>
+        <p>We ask you to confirm, and to sign in once more so nobody else can do it for you.</p>
+      </section>
+      <section class="u-panel">
+        <h2>What is deleted</h2>
+        <ul>
+          <li>Your first name, email and mobile number, and your sign-in.</li>
+          <li>Any place you hold in a queue, and your turn alerts.</li>
+          <li>Your loyalty cards and the visits on them.</li>
+        </ul>
+      </section>
+      <section class="u-panel">
+        <h2>What stays</h2>
+        <ul>
+          <li>The shop’s own record of a finished haircut (the service, the price and how it was paid). It holds no name, email or mobile number.</li>
+          <li>A count of the haircut previews used, under a code with no name or email. It stops the free previews being claimed twice.</li>
+        </ul>
+        <p>Staff logins are removed by the shop owner. More in the <a class="u-link" href={`${base}/privacy/`}>privacy notice</a>.</p>
+      </section>
+    </div>
+  </main>
+</Base>
+<style is:global>
+  .u-prose h1 { font: 800 clamp(1.8rem, 6vw, 2.4rem)/1.05 var(--display); letter-spacing: -.035em; }
+  .u-prose h2 { margin-bottom: .6rem; font: 750 1.15rem/1.2 var(--display); letter-spacing: -.02em; }
+  .u-prose .u-panel { display: grid; gap: .6rem; font-size: .95rem; color: var(--muted); }
+  .u-prose .u-panel b { color: var(--text); }
+  .u-prose ul { display: grid; gap: .45rem; }
+  .u-prose li { position: relative; padding-left: 1.1rem; }
+  .u-prose li::before { content: ''; position: absolute; left: .15rem; top: .6em; width: .35rem; height: .35rem; border-radius: 50%; background: var(--brass); }
+  /* Laptop: a comfortable reading width (about 75 characters a line), not a phone strip. */
+  @media (min-width: 900px) {
+    .u-phone.u-prose { width: min(100%, 50rem); padding: 1.6rem 2rem 3rem; gap: 1.2rem; }
+    .u-prose h1 { font-size: 3rem; margin-top: 1rem; }
+    .u-prose .u-panel { font-size: 1.02rem; padding: 1.6rem 1.8rem; }
+    .u-prose h2 { font-size: 1.35rem; }
+  }
+</style>

@@ -3,14 +3,15 @@
 // whole film for the owner and shop admins, the barbers' sections for barbers and the desk.
 // Closing the card shrinks it to a one-line link, so the guide is always one tap away.
 // The invite message the owner sends to a new staff login uses the same links.
+import { siteOrigin } from './app';
 import * as cloud from './cloud';
 import { esc } from './store';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 export type Who = 'owner' | 'admin' | 'barber' | 'desk';
 const isTeam = (w: Who) => w === 'barber' || w === 'desk';
-export const guideUrl = (w: Who, abs = false) => `${abs ? location.origin : ''}${base}/how-it-works/shop/${isTeam(w) ? '?for=barber' : ''}`;
-export const signInUrl = (w: Who, abs = false) => `${abs ? location.origin : ''}${base}/${w === 'owner' || w === 'admin' ? 'admin/live/' : 'barber/'}`;
+export const guideUrl = (w: Who, abs = false) => `${abs ? siteOrigin() : ''}${base}/how-it-works/shop/${isTeam(w) ? '?for=barber' : ''}`;
+export const signInUrl = (w: Who, abs = false) => `${abs ? siteOrigin() : ''}${base}/${w === 'owner' || w === 'admin' ? 'admin/live/' : 'barber/'}`;
 
 
 // One quiet line on every staff screen (the big card made the screens look busy).
@@ -76,7 +77,7 @@ export function inviteText(o: { name: string; email: string; who: Who; shop: str
       : '   Your password: the one I gave you. To choose your own, tap “Forgot password” on the sign-in page.',
     '',
     `2. See how it works, in short sections: ${guideUrl(o.who, true)}`,
-    ...(o.who === 'admin' ? ['', `3. Read and sign your ChairQueue partner agreement: ${location.origin}${base}/agreement/`] : []),
+    ...(o.who === 'admin' ? ['', `3. Read and sign your ChairQueue partner agreement: ${siteOrigin()}${base}/agreement/`] : []),
     '',
     'Any questions, just ask.',
   ].join('\n');

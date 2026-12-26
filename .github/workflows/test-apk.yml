@@ -1,0 +1,40 @@
+# Builds the Android app the SNA Tech team installs on their own phones to test (not a store build).
+# The file is attached to the run as "chairqueue-test-apk".
+name: Android test app
+
+on:
+  push:
+    branches: [claude/project-thread-emvets]
+    paths: ['src/**', 'public/**', 'android/**', 'capacitor.config.ts', 'astro.config.mjs', 'package*.json', '.github/workflows/test-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The website's public Firebase settings (the same ones every visitor's browser receives).
+  PUBLIC_FB_API_KEY: AIzaSyBieWB6paoMMxxXxWKJftEMikhtxYtyHrY
+  PUBLIC_FB_AUTH_DOMAIN: hampton-barbers.firebaseapp.com
+  PUBLIC_FB_PROJECT_ID: hampton-barbers
+  PUBLIC_FB_APP_ID: '1:417065897522:web:ef6406bf8269a6731cf62b'
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run app:build && npx cap sync android
+      - name: Build
+        working-directory: android
+        run: ./gradlew assembleDebug --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chairqueue-test-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

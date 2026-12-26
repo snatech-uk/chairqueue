@@ -1,6 +1,7 @@
 // Where a shop's queue is kept. A real shop: Firebase (see cloud.ts). A demo on one device:
 // this browser's storage. This file has no Firebase code, so ordinary page loads stay light.
 import { cleanBoard, exampleBoard, londonDay, openToday, type Board, type TicketState } from './board';
+import { APP } from './app';
 import { cleanRules, cleanSale, type PayRules, type Sale } from './sales';
 
 export const BOARD_KEY = 'hb-board-v2';   // this device's copy of each shop's queue (demo use)
@@ -71,16 +72,23 @@ export async function fetchBoards(): Promise<Record<string, Board> | null> {
   if (!PROJECT_ID) return null;
   try {
     const host = useEmulator() ? `http://127.0.0.1:${emulatorPorts().fs}` : 'https://firestore.googleapis.com';
-    const r = await fetch(`${host}/v1/projects/${PROJECT_ID}/databases/(default)/documents/boards?pageSize=20`, { cache: 'no-store' });
-    if (!r.ok) return null;
+    const r = await fetch(`${host}/v1/projects/${PROJECT_ID}/databases/(default)/documents/boards?pageSize=300`, { cache: 'no-store' });
+    if (!r.ok) return lastBoards();
     const out: Record<string, Board> = {};
     for (const d of ((await r.json()).documents ?? []) as { name: string; fields?: Wire }[]) {
       out[d.name.split('/').pop()!] = cleanBoard(dec({ mapValue: { fields: d.fields ?? {} } }));
     }
+    if (APP) write(LAST_BOARDS, out);
     return out;
   } catch {
-    return null;
+    return lastBoards();
   }
+}
+// The phone app keeps the last queues it saw, to show without internet (with a notice saying so).
+const LAST_BOARDS = 'cq-app-boards';
+function lastBoards(): Record<string, Board> | null {
+  const kept = APP ? read<Record<string, unknown>>(LAST_BOARDS) : null;
+  return kept ? Object.fromEntries(Object.entries(kept).map(([id, b]) => [id, cleanBoard(b)])) : null;
 }
 
 // ---------- which copy a screen should show ----------

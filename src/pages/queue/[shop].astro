@@ -5,8 +5,10 @@
 // customer in or gives them a ticket on the spot. The website designs link here with ?join.
 import '../../styles/ui.css';
 import Base from '../../layouts/Base.astro';
-import { shops, listedShops, websiteOf, type Shop } from '../../data/site';
-export function getStaticPaths() { return shops.map((shop) => ({ params: { shop: shop.id }, props: { shop } })); }
+import { shops, listedShops, websiteOf, anyShop, type Shop } from '../../data/site';
+import { APP } from '../../lib/app';
+// The app also has one page for a shop added after it was built: it takes the shop from the address.
+export function getStaticPaths() { return [...shops, ...(APP ? [anyShop] : [])].map((shop) => ({ params: { shop: shop.id }, props: { shop } })); }
 interface Props { shop: Shop; }
 const { shop } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -159,6 +161,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
       </div>
     </dialog>
   </main>
+  {shop.id === anyShop.id && <script is:inline src={`${base}/any-shop.js`}></script>}
 </Base>
 
 <script>
@@ -200,8 +203,10 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
 <script>
   import { agoText, arrive, boardView, clockText, join, leave, londonDay, ord, placeOf, runLate, GRACE_MIN, MAX_LINE, QueueError, type Board, type BoardView } from '../../lib/board';
   import { signInHtml, wireSignIn } from '../../lib/signin';
-  import { shopInfo, shopName } from '../../lib/shops';
+  import { knownShopIds, shopInfo, shopName } from '../../lib/shops';
   import { TICKET_KEY, actLocal, esc, fetchBoards, metresBetween, newId, onDeviceChange, pickBoard, read, setLocalName, write, type Mine } from '../../lib/store';
+  import { APP } from '../../lib/app';
+  import { liveMoved, liveState, type LiveState } from '../../lib/alerts';
   import { wantFor } from '../../lib/tryon';
   import { alertLead, alertSupport, alertsBlocked, alertsOn, canInstall, install, isApp, setAlertLead, showHere, turnOffAlerts, turnOnAlerts } from '../../lib/push';
 
@@ -209,6 +214,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   const shop = root.dataset.queuePage!;
   const base = root.dataset.base ?? '';
   const shops = JSON.parse(root.dataset.shops!) as { id: string; name: string }[];
+  if (APP) for (const id of knownShopIds()) if (!shops.some((s) => s.id === id)) shops.push({ id, name: shopName(id) });
   const geo = JSON.parse(root.dataset.geo || '{}') as Record<string, [number, number]>;
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
   const ticketEl = $('[data-ticket]'), waitEl = $('[data-wait]'), hiEl = $('[data-hi]'), elseEl = $<HTMLAnchorElement>('[data-elsewhere]');
@@ -252,6 +258,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   let usedOffer: boolean | null = null; // whether this member has already had their first-visit discount here
   let loyalCard: import('../../lib/cloud').LoyaltyCard | null | undefined; // undefined while unknown
   let watching = false;
+  const phone = () => import('../../lib/native'); // the phone's own features, in the app only
   const pick = (k: string) => pickBoard(k, cloud[k]);
   // This page shows a ticket for its own shop only. One held at another shop gets a link instead.
   const here = () => (mine && mine.shop === shop ? mine : null);
@@ -261,7 +268,8 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
   const notify = (title: string, body: string) => {
-    try { navigator.vibrate?.([220, 120, 220]); } catch { /* not supported */ }
+    if (APP) phone().then((n) => n.buzz('success'));
+    else try { navigator.vibrate?.([220, 120, 220]); } catch { /* not supported */ }
     // When alerts are on, the server sends this same message: the page's own copy replaces it.
     showHere(title, body);
     const old = document.title; let n = 0;
@@ -280,8 +288,25 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   const setMine = (m: Mine | null) => {
     mine = m;
     write(TICKET_KEY, m);
-    if (!m) { stopFollow?.(); stopFollow = null; }
+    if (!m) { stopFollow?.(); stopFollow = null; if (APP) { live = null; phone().then((n) => n.endTicketExtras()); } }
   };
+  // iPhone app: while turn alerts are on, the place in the queue is on the lock screen too.
+  let live: LiveState | null = null;
+  const showLive = (now: number) => {
+    const m = here();
+    if (!m || m.src !== 'cloud' || !alertsOn(shop, m.id)) return;
+    const is = liveState(pick(shop).board, m.id, now);
+    if (!is) { if (live) { live = null; phone().then(async (n) => { if (n.isIos()) await n.cq.endLive(); }); } return; }
+    if (!liveMoved(live, is)) return;
+    live = is;
+    phone().then(async (n) => { if (n.isIos()) await n.cq.live({ ...is, shop: shopName(shop), number: pick(shop).board.t[m.id]!.n }); }).catch(() => { /* switched off in Settings */ });
+  };
+  if (APP) phone().then(async (n) => { if (n.isIos()) await n.cq.addListener('liveToken', async ({ token }) => {
+    const m = here();
+    if (!m || !alertsOn(shop, m.id)) return;
+    api ??= await import('../../lib/cloud');
+    api.setAlertLive(shop, token).catch(() => { /* the open page still keeps it up to date */ });
+  }); });
   // A change to this visitor's own ticket.
   const act = async (fn: (b: Board, id: string, now: number) => Board): Promise<boolean> => {
     const m = here();
@@ -294,7 +319,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
       } else actLocal(shop, (b, now) => fn(b, m.id, now));
       return true;
     } catch (e) {
-      note = e instanceof QueueError ? 'That could not be done. The shop may have moved your ticket on.' : (e as { code?: string }).code === 'signin' ? 'Sign in again to change your ticket: tap “My account” at the bottom of this page.' : 'Could not reach the shop. Check your connection and try again.';
+      note = e instanceof QueueError ? 'That could not be done. The shop may have moved your ticket on.' : (e as { code?: string }).code === 'signin' ? 'Sign in again to change your ticket, on My account.' : 'Could not reach the shop. Check your connection and try again.';
       return false;
     } finally {
       render();
@@ -372,7 +397,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     let inner: string;
     if (sup === 'add-first') inner = `<p class="u-alerts__t"><b>Turn alerts on iPhone</b></p><p class="u-alerts__s">Add ChairQueue to your Home Screen first: tap the Share button <span aria-hidden="true">(□↑)</span>, then “Add to Home Screen”. Open ChairQueue from your Home Screen, and turn alerts on there.</p>`;
     else if (alertsOn(shop, m.id)) inner = `<p class="u-alerts__t is-on"><b>Turn alerts are on</b></p><p class="u-alerts__s">${alertsSay()}</p>${leadHtml()}<div>${quiet('Turn alerts off', 'data-alerts-off')}</div>`;
-    else if (alertsBlocked()) inner = `<p class="u-alerts__t"><b>Alerts are blocked on this phone</b></p><p class="u-alerts__s">To get turn alerts, allow notifications for this site in your browser’s settings, then come back to this page.</p>`;
+    else if (alertsBlocked()) inner = `<p class="u-alerts__t"><b>Alerts are blocked on this phone</b></p><p class="u-alerts__s">To get turn alerts, ${APP ? 'allow notifications for ChairQueue in your phone’s settings, then come back here.</p><div><button type="button" class="u-btn u-btn--quiet" data-app-settings>Open settings</button></div>' : 'allow notifications for this site in your browser’s settings, then come back to this page.</p>'}`;
     else inner = `<button type="button" class="u-btn u-btn--lg u-btn--block u-alerts__btn" data-alerts-on${alertBusy ? ' disabled' : ''}>${alertBusy ? 'Turning alerts on…' : 'Alert me when it’s nearly my turn'}</button>${leadHtml()}<p class="u-alerts__s">${alertsSay()}</p>`;
     const app = canInstall() && !isApp() ? `<div>${quiet('Add ChairQueue to my home screen', 'data-install')}</div>` : '';
     return `<div class="u-alerts" data-alerts>${inner}${alertNote ? `<p class="u-pass__msg" role="status">${esc(alertNote)}</p>` : ''}${app}</div>`;
@@ -436,7 +461,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
           ${PERF}
           <div class="u-pass__acts">
             ${inShop ? `<p class="u-pass__sub">Take a seat and watch the shop screen for number ${tk.n}.</p>` : '<button type="button" class="u-btn u-btn--primary u-btn--lg u-btn--block" data-here>I’m here</button>'}
-            <div>${inShop || tk.late ? '' : quiet('Running late', 'data-late')}${quiet('Leave the queue', 'data-leave')}</div>
+            <div>${inShop || tk.late ? '' : quiet('Running late', 'data-late')}${!inShop && APP && nearReminder ? quiet(remindOn ? 'Arrival reminder is on' : 'Remind me when I get there', 'data-remind') : ''}${APP ? quiet('Share', 'data-share') : ''}${quiet('Leave the queue', 'data-leave')}</div>
           </div>
           ${alertsHtml(m)}
         </article>`;
@@ -502,6 +527,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
       root.querySelectorAll('[data-live-meter] i').forEach((seg) => seg.classList.remove('on'));
     }
     const t = paintTicket(now);
+    if (APP) showLive(now);
     // The shop stopped the queue while this customer holds a ticket: tell them their place is safe.
     $('[data-stopped-note]').hidden = pending || cur.source === 'closed' || cur.board.online || !t.id;
     // First visit, no ticket: a short "how it works" card, until they close it or take a ticket.
@@ -543,24 +569,45 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     const m = here();
     if (!m) return;
     const tell = (t: string) => { if (!silent) { note = t; render(); } };
-    const g = geo[shop];
-    if (!g || !navigator.geolocation) return tell(manual);
+    const g = shopInfo(shop).geo ?? geo[shop];
+    if (!g || (!APP && !navigator.geolocation)) return tell(manual);
     tell('Checking where you are…');
-    navigator.geolocation.getCurrentPosition(async (p) => {
-      const d = metresBetween(p.coords, g);
-      if (d - Math.min(p.coords.accuracy || 0, 100) <= ARRIVE_M) {
+    const where: Promise<{ latitude: number; longitude: number; accuracy: number }> = APP ? phone().then((n) => n.whereAmI(!silent))
+      : new Promise((ok, no) => navigator.geolocation.getCurrentPosition((p) => ok(p.coords), no, { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 }));
+    where.then(async (at) => {
+      const d = metresBetween(at, g);
+      if (d - Math.min(at.accuracy || 0, 100) <= ARRIVE_M) {
         write(GEO_OK, 1);
         note = '';
         await act((b, id, now) => arrive(b, id, now));
       } else {
         tell(`You look about ${d < 950 ? `${Math.max(50, Math.round(d / 50) * 50)} metres` : `${(d / 1609).toFixed(d < 16_090 ? 1 : 0)} miles`} from the shop. ${manual}`);
       }
-    }, () => tell(`We couldn’t check your location. ${manual}`), { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 });
+    }, () => tell(`We couldn’t check your location. ${manual}`));
+  };
+  // iPhone app: the phone itself reminds the customer to tap "I'm here" when it gets to the shop.
+  // The phone does the checking; ChairQueue is never told where it is.
+  let nearReminder = false, remindOn = false;
+  if (APP) phone().then((n) => { nearReminder = n.isIos() && Boolean(shopInfo(shop).geo ?? geo[shop]); if (nearReminder) render(); });
+  const remind = async () => {
+    const m = here(), g = shopInfo(shop).geo ?? geo[shop];
+    if (!m || !g) return;
+    const n = await phone();
+    if (remindOn) { remindOn = false; await n.cq.stopArrival().catch(() => {}); note = 'Arrival reminder is off.'; render(); return; }
+    try {
+      await n.whereAmI();
+      write(GEO_OK, 1);
+      const r = await n.cq.watchArrival({ id: `${shop}-${m.id}`, lat: g[0], lng: g[1], radius: ARRIVE_M, title: `You’re at ${shopName(shop)}`, body: 'Open ChairQueue and you are checked in.', url: `/queue/${shop}/` });
+      remindOn = r.on;
+      note = r.on ? 'We’ll remind you to check in when you reach the shop.' : 'Allow notifications for ChairQueue to use this.';
+    } catch { note = `We couldn’t use your location. ${manual}`; }
+    render();
   };
   // If the visitor already allowed location once, check quietly as they get close.
   const autoCheckIn = async () => {
     const m = here();
     if (!m || !read(GEO_OK) || document.visibilityState !== 'visible' || pick(shop).board.t[m.id]?.s !== 'way') return;
+    if (APP) { if (await (await phone()).locationAllowed()) checkIn(true); return; }
     try { if ((await navigator.permissions.query({ name: 'geolocation' })).state === 'granted') checkIn(true); } catch { /* not supported */ }
   };
 
@@ -676,6 +723,9 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     else if (t.closest('[data-done]')) { setMine(null); note = ''; render(); }
     else if (t.closest('[data-alerts-on]')) alertsOnNow();
     else if (t.closest('[data-alerts-off]')) { alertNote = ''; turnOffAlerts(shop).catch(() => {}).finally(render); render(); }
+    else if (APP && t.closest('[data-remind]')) remind();
+    else if (APP && t.closest('[data-share]')) phone().then((n) => n.shareLink(shopName(shop), `The queue at ${shopName(shop)}, live on ChairQueue`, `${n.SITE}/queue/${shop}/`));
+    else if (APP && t.closest('[data-app-settings]')) phone().then((n) => n.cq.openSettings());
     else if (t.closest('[data-install]')) install().finally(render);
     else if (t.closest('[data-lead]')) chooseLead(Number(t.closest<HTMLElement>('[data-lead]')!.dataset.lead));
   });
@@ -731,6 +781,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
       lastAhead = Infinity; toldTurn = false; toldLate = false; note = '';
       form.reset();
       dialog.close();
+      if (APP) phone().then((n) => n.buzz('success'));
       follow();
       render();
       scrollTo({ top: 0, behavior: 'smooth' });
@@ -754,6 +805,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     loaded = true;
     adopt();
     render();
+    if (APP) autoCheckIn();
   };
   watchAccount();
   refresh().then(() => {
@@ -775,6 +827,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   // When the queue desk (or another tab) changes things on this device, follow straight away.
   onDeviceChange(() => { mine = read<Mine>(TICKET_KEY); render(); });
   document.addEventListener('hb-shops', render);
+  document.addEventListener('cq-resume', refresh);
 </script>
 
 <style is:global>

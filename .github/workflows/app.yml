@@ -1,0 +1,76 @@
+# Builds the iPhone and Android app on every pull request that changes it, opens each on a
+# simulator, and keeps pictures of what a person sees. Nothing here is signed or sent to a store.
+name: Phone app
+
+on:
+  pull_request:
+    paths: ['src/**', 'public/**', 'ios/**', 'android/**', 'capacitor.config.ts', 'astro.config.mjs', 'package*.json', '.github/workflows/app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: false # a Mac machine is slow to get, so let a run that has one finish
+
+env:
+  # The website's public Firebase settings (the same ones every visitor's browser receives).
+  PUBLIC_FB_API_KEY: AIzaSyBieWB6paoMMxxXxWKJftEMikhtxYtyHrY
+  PUBLIC_FB_AUTH_DOMAIN: hampton-barbers.firebaseapp.com
+  PUBLIC_FB_PROJECT_ID: hampton-barbers
+  PUBLIC_FB_APP_ID: '1:417065897522:web:ef6406bf8269a6731cf62b'
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run app:build && npx cap sync android
+      - name: Build
+        working-directory: android
+        run: ./gradlew assembleDebug bundleRelease --console=plain
+      - name: Let the emulator use the machine's own virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open it on an Android phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: bash scripts/app/android-look.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-pictures, path: shots/ }
+
+  ios:
+    runs-on: macos-26-intel # the Apple silicon machines often have no free slot, and a job is dropped after 15 minutes
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run app:build && npx cap sync ios
+      - name: Build
+        working-directory: ios/App
+        run: |
+          xcodebuild -version
+          set -o pipefail
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning: .*(App|QueueWidget)/|BUILD|\*\*"
+      - name: Open it on an iPhone
+        run: bash scripts/app/ios-look.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ios-pictures, path: shots/ }

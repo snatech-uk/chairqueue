@@ -1,0 +1,45 @@
+---
+// The guide films. Everyone sees the customers' film; the staff films show only to someone signed
+// in to that kind of login. They play from chairqueue.com, so they do not fill up the phone.
+import Base from '../layouts/Base.astro';
+import { SITE } from '../lib/app';
+const films = [
+  { id: 'customer', title: 'Using ChairQueue as a customer', time: '6 minutes', text: 'Join a queue, follow your place, turn on alerts and check in at the shop.' },
+  { id: 'staff', title: 'For barbers and the front desk', time: '7 minutes', text: 'Your chair, the queue desk, walk-ins, payments and breaks.' },
+  { id: 'shop-owner', title: 'For shop owners', time: '10 minutes', text: 'Your team, prices, takings, settings and the shop screen.' },
+  { id: 'super-admin', title: 'For the super admin', time: '9 minutes', text: 'Businesses, shops, agreements, features and viewing as someone else.' },
+];
+---
+<Base current="more" title="How ChairQueue works · ChairQueue" noindex themeColor="#ffffff">
+  <main id="main" class="ap" data-app-guides>
+    <h1>How it works</h1>
+    <div class="ap__films">
+      {films.map((f) => (
+        <section class="ap__film" data-film={f.id} hidden={f.id !== 'customer'} aria-labelledby={`f-${f.id}`}>
+          <video controls playsinline preload="none" poster={`/guides/${f.id}.jpg`} src={`${SITE}/guides/${f.id}.mp4`} aria-labelledby={`f-${f.id}`}></video>
+          <h2 id={`f-${f.id}`}>{f.title}</h2>
+          <p class="ap__mut">{f.time}. {f.text}</p>
+        </section>
+      ))}
+    </div>
+    <p><a class="ap__link" href="/help/">Questions and answers</a></p>
+  </main>
+</Base>
+<script>
+  import { can, isStaff, remembered, type Access } from '../lib/access';
+  import { notice } from '../lib/app-shell';
+  const root = document.querySelector<HTMLElement>('[data-app-guides]')!;
+  const paint = (x: Access | null) => {
+    const sees: Record<string, boolean> = {
+      customer: true, staff: Boolean(x && isStaff(x)),
+      'shop-owner': Boolean(x && (x.kind === 'super' || x.kind === 'owner' || x.kind === 'coadmin' || can(x, 'team'))), 'super-admin': x?.kind === 'super',
+    };
+    root.querySelectorAll<HTMLElement>('[data-film]').forEach((f) => { f.hidden = !sees[f.dataset.film!]; if (f.hidden) f.querySelector('video')!.pause(); });
+    // Staff came for their own film: it goes first.
+    if (sees.staff) { const c = root.querySelector('[data-film="customer"]')!; c.parentElement!.append(c); }
+  };
+  paint(remembered());
+  document.addEventListener('cq-access', (e) => paint((e as CustomEvent<Access>).detail));
+  root.addEventListener('error', () => notice('The film could not be loaded. Check your internet connection and try again.'), true);
+  root.addEventListener('play', (e) => root.querySelectorAll('video').forEach((v) => { if (v !== e.target) v.pause(); }), true);
+</script>

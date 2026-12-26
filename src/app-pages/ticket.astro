@@ -1,0 +1,34 @@
+---
+// "My ticket" on the tab bar: straight to the ticket held today, or how to get one.
+import Base from '../layouts/Base.astro';
+---
+<Base current="home" title="My ticket · ChairQueue" noindex themeColor="#ffffff">
+  <main id="main" class="ap" data-app-ticket>
+    <h1>My ticket</h1>
+    <p class="ap__mut" data-state role="status">Looking for your ticket…</p>
+    <section class="ap__empty" data-none hidden>
+      <p><b>You are not in a queue today.</b></p>
+      <p class="ap__mut">Pick a shop to take a number from wherever you are, or scan the code at the shop if you are already there.</p>
+      <a class="cq-btn cq-btn--primary" href="/">Find a barber shop</a>
+      <button type="button" class="cq-btn" data-app-scan>Scan the code at the shop</button>
+    </section>
+  </main>
+</Base>
+<script>
+  import { londonDay } from '../lib/board';
+  import { fetchBoards, pickBoard, read, TICKET_KEY, write, type Mine } from '../lib/store';
+  import { remembered } from '../lib/access';
+  const root = document.querySelector<HTMLElement>('[data-app-ticket]')!;
+  const emu = new URLSearchParams(location.search).has('emulator') ? location.search : '';
+  const open = (shop: string) => location.replace(`/queue/${shop}/${emu}`);
+  const m = read<Mine>(TICKET_KEY);
+  if (m && londonDay(m.at) === londonDay(Date.now())) open(m.shop);
+  else fetchBoards().then((boards) => {
+    // Joined on another phone or on the website with the same account: that ticket is theirs too.
+    const me = remembered();
+    const shop = me?.uid && boards ? Object.keys(boards).find((id) => pickBoard(id, boards[id]).board.t[me.uid]) : '';
+    if (shop && me) { write(TICKET_KEY, { shop, id: me.uid, name: me.name.split(' ')[0].slice(0, 24), src: 'cloud', at: Date.now() } satisfies Mine); open(shop); return; }
+    root.querySelector<HTMLElement>('[data-state]')!.hidden = true;
+    root.querySelector<HTMLElement>('[data-none]')!.hidden = false;
+  });
+</script>

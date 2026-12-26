@@ -6,6 +6,7 @@ import path from 'node:path';
 
 // HB_ORIGIN serves the site from a real address instead (the turn-alert test needs one that
 // counts as secure, such as http://127.0.0.1:4599, for the service worker).
+// HB_DIST tests another build: dist-app is the phone app's pages (npm run app:build).
 export const DIST = path.resolve(process.env.HB_DIST ?? 'dist'), ORIGIN = process.env.HB_ORIGIN ?? 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
 export const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.vtt': 'text/vtt' };
 export const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true };
@@ -15,7 +16,9 @@ export const TV = { width: 1920, height: 1080 };
 export const launch = () => puppeteer.launch({
   // CHROME_PATH runs the tests elsewhere than a Mac (e.g. a Linux machine with Chromium).
   executablePath: process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, protocolTimeout: 60000,
-  args: [...(process.env.CHROME_PATH ? ['--no-sandbox'] : []), '--mute-audio', '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests'],
+  // Pages kept for the Back button hold on to their connections, and a browser allows only six to the
+  // local emulator (the real service has no such limit), so a long test would run out.
+  args: [...(process.env.CHROME_PATH ? ['--no-sandbox'] : []), '--mute-audio', '--disable-features=BackForwardCache,LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests'],
 });
 
 // Results, and script errors seen on any page.
@@ -42,6 +45,8 @@ export async function open(ctx, p, vp, tag) {
     if (u.origin !== ORIGIN) return req.continue();
     let f = path.join(DIST, decodeURIComponent(u.pathname).slice(BASE.length));
     if (u.pathname.endsWith('/')) f = path.join(f, 'index.html');
+    // The phone app opens a shop it was not built with on its stand-in page, as the phones do.
+    if (process.env.HB_DIST) await stat(f).catch(() => { f = path.join(DIST, u.pathname.replace(/^\/(queue|try)\/[^/]+\/$/, '/$1/any-shop/index.html')); });
     try { await stat(f); req.respond({ status: 200, contentType: MIME[path.extname(f)] ?? 'application/octet-stream', body: await readFile(f) }); }
     catch { req.respond({ status: 404, body: '' }); }
   });

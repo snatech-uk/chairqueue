@@ -55,6 +55,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
           <label class="u-field">Shop <select class="u-input" data-va-shop>{shops.map((s) => <option value={s.id}>{s.name}</option>)}</select></label>
           <div class="u-viewas__who" data-va-list aria-live="polite"></div>
         </section>
+        <section class="u-panel" data-reports aria-labelledby="pr-title" hidden>
+          <div class="u-h"><h2 id="pr-title">Reported haircut pictures</h2></div>
+          <p class="u-hint">Customers reported these. No picture is kept, only the haircut’s name and what they wrote. Look into it, then press Done.</p>
+          <div data-report-list aria-live="polite"></div>
+        </section>
         <div class="u-super__shops" data-cards>
           {shops.map((s) => <SuperShop shop={s} />)}
         </div>
@@ -66,6 +71,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 </Base>
 
 <script>
+  import { siteOrigin } from '../../lib/app';
   import { boardView, londonDay, openToday, type Board } from '../../lib/board';
   import { CONNECTED, emulatorPorts, esc, useEmulator } from '../../lib/store';
   import { money } from '../../lib/sales';
@@ -286,6 +292,19 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       try { [agreements, staff] = await Promise.all([api.listAgreements(), api.listStaff()]); loadedPeople = true; paintOnboarding(); }
       catch { /* the onboarding steps stay as they are */ }
     };
+    const reports = $('[data-reports]');
+    const loadReports = async () => {
+      const list = await api.pictureReports().catch(() => null);
+      if (!list) return;
+      reports.hidden = !list.length;
+      $('[data-report-list]').innerHTML = list.map((r) => `<p><b>${esc(r.look || 'A haircut')}</b> at ${esc(shopInfo(r.shop).name)}: ${esc(r.why || 'no reason given')} <button type="button" class="u-btn u-btn--sm" data-report-done="${esc(r.id)}">Done</button></p>`).join('');
+    };
+    reports.addEventListener('click', async (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-report-done]');
+      if (!b) return;
+      b.disabled = true;
+      await api.closePictureReport(b.dataset.reportDone!).then(loadReports, () => { b.disabled = false; b.textContent = 'Not saved, try again'; });
+    });
     const watch = (id: string) => stops.push(api.watchBoard(id, (b) => { boards[id] = b; paint(); }));
     onNewCard = (id) => { if (signedIn) { watch(id); loadMoney(id); loadTryOn(id); paintOnboarding(); } };
 
@@ -319,6 +338,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       for (const id of ids) watch(id);
       loadMoney();
       loadTryOn();
+      loadReports();
       loadPeople().then(drawViewAs);
       me = a;
       moneyTimer = window.setInterval(() => { loadMoney(); loadPeople(); }, 60_000);
@@ -476,7 +496,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       const t = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-make-owner],[data-go-live],[data-copy-link]');
       if (!t) return;
       if (t.hasAttribute('data-copy-link')) {
-        const link = `${location.origin}${base}/agreement/`;
+        const link = `${siteOrigin()}${base}/agreement/`;
         navigator.clipboard.writeText(link).then(() => { t.textContent = 'Link copied'; }, () => prompt('Copy this link:', link));
       } else if (t.dataset.makeOwner) {
         const a = agreements.find((x) => x.id === t.dataset.makeOwner);
@@ -500,9 +520,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       const str = (k: string) => String(f.get(k) ?? '').trim();
       const num = (k: string) => Math.round(Number(f.get(k) ?? 0)) || 0;
       const st = str('status');
-      const d = { name: str('name'), area: str('area'), place: str('place'), phone: str('phone'), hours: str('hours'), directionsUrl: str('directionsUrl'), website: str('website'), offer: num('offer'), tryOn: num('tryOn'), tryCap: num('tryCap'), loyalty: num('loyalty'), queue: num('queue') ? 1 : 0, status: (st === 'setup' || st === 'paused' ? st : 'live') as ShopInfo['status'] };
+      // "52.53255, -0.27697", as Google Maps copies it.
+      const at = str('geo').split(/[,\s]+/).filter(Boolean).map(Number);
+      const geo = at.length === 2 && at.every(Number.isFinite) && Math.abs(at[0]) <= 90 && Math.abs(at[1]) <= 180 ? [at[0], at[1]] as [number, number] : null;
+      const d = { name: str('name'), area: str('area'), place: str('place'), phone: str('phone'), hours: str('hours'), directionsUrl: str('directionsUrl'), website: str('website'), geo, offer: num('offer'), tryOn: num('tryOn'), tryCap: num('tryCap'), loyalty: num('loyalty'), queue: num('queue') ? 1 : 0, status: (st === 'setup' || st === 'paused' ? st : 'live') as ShopInfo['status'] };
       if (!d.name) return 'The shop needs a name.';
       if (d.directionsUrl && !/^https:\/\//.test(d.directionsUrl)) return 'The map link must start with https://';
+      if (str('geo') && !geo) return 'The position on the map is two numbers with a comma, for example 52.53255, -0.27697.';
       if (d.website && !/^https:\/\//.test(d.website)) return 'The website must start with https://';
       if (d.offer < 0 || d.offer > 50) return 'The member discount must be between 0 and 50 percent.';
       if (d.loyalty !== 0 && (d.loyalty < 2 || d.loyalty > 20)) return 'The loyalty card needs between 2 and 20 haircuts, or 0 for none.';

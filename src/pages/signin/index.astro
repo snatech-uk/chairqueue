@@ -47,7 +47,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   const target = (x: Access) => (next && !next.startsWith(url('/signin/').split('?')[0]) ? next : homeOf(x).href);
   let justSignedIn = false;
   rootEl.addEventListener('submit', () => { justSignedIn = true; }, true);
-  rootEl.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-si="google"]')) justSignedIn = true; }, true);
+  rootEl.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-si="google"], [data-si="apple"]')) justSignedIn = true; }, true);
 
   if (!CONNECTED) rootEl.insertAdjacentHTML('afterbegin', '<p class="u-banner">This copy of the site is not connected, so nobody can sign in.</p>');
   else import('../../lib/cloud').then((cloud) => cloud.onAccount(async (a) => {

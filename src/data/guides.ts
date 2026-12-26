@@ -35,7 +35,7 @@ export const customerGroups = (base: string): Group[] => [
     items: [
       ['It says “Queue not started yet”', 'The shop has not opened today’s online queue. Walk in as normal, or check back a little later.'],
       ['It says “Queue closed”', 'The shop has stopped taking new customers for now, usually because it is close to closing time or very busy. If you already have a ticket, you keep your place.'],
-      ['Alerts are blocked on my phone', 'Your browser is blocking notifications for ChairQueue. Allow notifications for this site in your browser or phone settings, then come back to your ticket. On iPhone, add ChairQueue to your home screen first.'],
+      ['Alerts are blocked on my phone', 'Your browser is blocking notifications for ChairQueue. Allow notifications for this site in your browser or phone settings, then come back to your ticket. On an iPhone without the app, add ChairQueue to your home screen first.'],
       ['I lost my ticket', 'Open My account: if you have a ticket today, it shows “Open my ticket”. Make sure you are signed in with the same account you joined with.'],
       ['Forgot your password', 'On the sign-in screen, tap “Forgot password” and we email you a link to choose a new one.'],
     ],
