@@ -4,7 +4,7 @@ name: Android test app
 
 on:
   push:
-    branches: [claude/project-thread-emvets]
+    branches: [main]
     paths: ['src/**', 'public/**', 'android/**', 'capacitor.config.ts', 'astro.config.mjs', 'package*.json', '.github/workflows/test-apk.yml']
   workflow_dispatch:
 
