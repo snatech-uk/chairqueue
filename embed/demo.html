@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Example shop website · ChairQueue</title>
+  <style>
+    body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; color: #111214; background: #faf9f6; }
+    main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+    .note { padding: .8rem 1rem; border-radius: 10px; background: #fff3cd; font-size: .9rem; }
+    h1 { font-size: 2.2rem; margin: 1.5rem 0 .2rem; } h2 { margin-top: 2rem; }
+    .cq-cat h3 { font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: #666; margin: 1.2rem 0 .3rem; }
+    .cq-cat ul, [data-cq="dates"] ul { list-style: none; margin: 0; padding: 0; }
+    .cq-cat li { display: flex; justify-content: space-between; gap: 1rem; padding: .45rem 0; border-bottom: 1px solid #e6e3dc; }
+    .cq-svc small { display: block; color: #666; font-size: .82rem; }
+    .cq-wait b { font-size: 1.4rem; } .cq-join { display: inline-block; margin-top: .4rem; padding: .6rem 1rem; background: #d7263d; color: #fff; border-radius: 8px; text-decoration: none; font-weight: 700; }
+    [data-cq="notice"] { padding: .7rem 1rem; border-left: 4px solid #d7263d; background: #fff; }
+    pre { overflow-x: auto; padding: 1rem; background: #111214; color: #ececed; border-radius: 10px; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="note">This is an example of a shop’s own website. Everything below the shop name comes live from ChairQueue: publish a change in ChairQueue and it shows here within a minute.</p>
+    <h1 data-cq="name">Shop name</h1>
+    <p><span data-cq="address"></span> · <span data-cq="phone"></span></p>
+    <p data-cq="notice" hidden></p>
+    <h2>Right now</h2>
+    <div data-cq="wait"></div>
+    <h2>Prices</h2>
+    <div data-cq="prices"></div>
+    <h2>Special opening dates</h2>
+    <div data-cq="dates" hidden></div>
+    <h2>Add this to a shop’s website</h2>
+    <pre data-snippet></pre>
+  </main>
+  <script>
+    // The shop comes from ?shop= (local tests can add ?emulator=8080).
+    const q = new URLSearchParams(location.search);
+    const s = document.createElement('script');
+    s.src = 'chairqueue.js';
+    s.dataset.shop = q.get('shop') || 'hampton-vale';
+    if (q.get('emulator')) s.dataset.emulator = q.get('emulator');
+    s.defer = true;
+    document.body.append(s);
+    document.querySelector('[data-snippet]').textContent = `<script src="https://chairqueue.com/embed/chairqueue.js" data-shop="${s.dataset.shop}" defer><\/script>\n\n<div data-cq="prices"></div>\n<div data-cq="wait"></div>\n<p data-cq="notice"></p>\n<div data-cq="dates"></div>`;
+  </script>
+</body>
+</html>
