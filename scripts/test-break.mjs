@@ -268,6 +268,8 @@ try {
   ok(await waitText(M, '[data-msg]', /downloaded as a file/), 'my account: "Download my details" prepares the file', await txt(M, '[data-msg]'));
   const before = (await tickets()).length;
   await tap(M, '[data-delete]');
+  ok(await M.waitForSelector('[data-del-dialog][open]', { timeout: 10000 }).then(() => true, () => false), 'my account: "Delete my account" asks first');
+  await submit(M, '[data-del-form]');
   ok(await waitText(M, '[data-status]', /account and details have been deleted/), 'my account: "Delete my account" removes the account', await txt(M, '[data-status]'));
   await sleep(1200);
   ok((await tickets()).length === before - 1, 'my account: and gives up the place in the queue', `${before} -> ${(await tickets()).length}`);
