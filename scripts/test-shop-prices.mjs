@@ -42,7 +42,7 @@ try {
   await setValue(S, '#editor .item input[data-f="price"]', '£99');
   await tap(S, '#publish');
   ok(await waitFor(async () => (await json('menus/hampton-vale')).includes('£99')), 'publishing saves the list under that shop');
-  ok((await json('site/menu')).includes('£99'), 'Hampton’s older list is kept in step for its own website');
+  ok(await waitFor(async () => ((await json('site/menu')) ?? '').includes('£99')), 'Hampton’s older list is kept in step for its own website');
   await shot(S, '1-super-shop-prices');
 
   await S.select('[data-adm-shop]', '__template__');

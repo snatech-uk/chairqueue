@@ -148,7 +148,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
       fill(whoEl, plainHead);
       const staff = Object.entries(b.staff).sort((x, y) => x[1].chair - y[1].chair);
       fill(setupEl, `<div class="u-h" style="margin:0"><h2>Which shop are you at?</h2></div>
-        <div class="u-links">${shops.filter((x) => !home || x.id === home).map((x) => `<button type="button" class="u-btn${x.id === me.shop ? ' u-btn--primary' : ''}" data-shop="${x.id}" aria-pressed="${x.id === me.shop}">${esc(shopName(x.id))}</button>`).join('')}</div>
+        <div class="u-links">${shops.filter((x) => !covered || covered.includes(x.id)).map((x) => `<button type="button" class="u-btn${x.id === me.shop ? ' u-btn--primary' : ''}" data-shop="${x.id}" aria-pressed="${x.id === me.shop}">${esc(shopName(x.id))}</button>`).join('')}</div>
         <div class="u-h" style="margin:.4rem 0 0"><h2>Who are you?</h2></div>
         <div class="u-links">${staff.map(([id, x]) => `<button type="button" class="u-btn u-btn--lg" style="justify-content:flex-start;gap:.7rem" data-me="${id}"><span class="u-avatar u-avatar--sm">${esc(barberLabel(x)[0].toUpperCase())}</span><span style="display:grid;text-align:left;line-height:1.2"><b>${esc(barberLabel(x))}</b><small style="font-weight:500;color:var(--muted);font-size:.8rem">Chair ${x.chair}</small></span></button>`).join('') || '<p class="u-hint">No barbers have been added for this shop yet. Add them on the queue desk.</p>'}</div>
         <p class="u-hint">This phone remembers your choice. Barbers and their names are managed on the queue desk.</p>`);

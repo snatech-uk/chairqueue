@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // HB_ORIGIN serves the site from a real address instead (the turn-alert test needs one that
 // counts as secure, such as http://127.0.0.1:4599, for the service worker).
-export const DIST = path.resolve('dist'), ORIGIN = process.env.HB_ORIGIN ?? 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
+export const DIST = path.resolve(process.env.HB_DIST ?? 'dist'), ORIGIN = process.env.HB_ORIGIN ?? 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
 export const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.vtt': 'text/vtt' };
 export const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true };
 export const LAPTOP = { width: 1366, height: 900 };
@@ -127,4 +127,18 @@ export async function saveSettings(pg, values) {
   for (const [k, v] of Object.entries(values)) await setValue(pg, `[data-settings] [name=${k}]`, v);
   await submit(pg, '[data-settings]');
   await sleep(1500);
+}
+
+// The Team tab: "Add a person" opens a dialog with their name, email, role and (for a barber) chair.
+export async function addLogin(pg, { name, email, password, role, b }) {
+  await pg.bringToFront(); // a background tab does not run visibility polling
+  await pg.waitForSelector('[data-new-person]', { visible: true, timeout: 15000 });
+  await tap(pg, '[data-new-person]');
+  await pg.waitForSelector('[data-person-dlg][open]', { timeout: 10000 });
+  await setValue(pg, '[data-person-form] [data-pd-role]', role);
+  await setValue(pg, '[data-person-form] input[name=name]', name);
+  await setValue(pg, '[data-person-form] input[name=email]', email);
+  await setValue(pg, '[data-person-form] input[name=password]', password);
+  if (b) await setValue(pg, '[data-person-form] [data-pd-b]', b);
+  await submit(pg, '[data-person-form]');
 }

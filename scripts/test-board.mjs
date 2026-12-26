@@ -90,7 +90,7 @@ ok(Q.clockText(now + 45 * M) === '2:45 pm' && Q.minsText(0) === 'Next' && Q.mins
 
 // ---------- awkward inputs and edge cases ----------
 let e = Q.openToday(null, now);
-ok(Q.join(e, 'x1', now, -5, 'web').t.x1.eta === 0 && Q.join(e, 'x1', now, 999, 'web').t.x1.eta === 60 && Q.join(e, 'x1', now, NaN, 'web').t.x1.eta === 10, 'a silly arrival time is pulled back into 0 to 60 minutes');
+ok(Q.join(e, 'x1', now, -5, 'web').t.x1.eta === 0 && Q.join(e, 'x1', now, 999, 'web').t.x1.eta === 180 && Q.join(e, 'x1', now, NaN, 'web').t.x1.eta === 10, 'a silly arrival time is pulled back into 0 to 180 minutes');
 throws(() => Q.callNext(e, 'nobody', now), 'off', 'an unknown barber cannot call anyone');
 throws(() => Q.callNext(Q.setBarber(e, 'b1', { on: false }, now), 'b1', now), 'off', 'a barber who is off shift cannot call anyone');
 throws(() => Q.callNext(Q.setBarber(e, 'b1', { brk: true }, now), 'b1', now), 'off', 'a barber on a break cannot call anyone');
@@ -127,7 +127,7 @@ let big = Q.openToday(null, now);
 for (let i = 0; i < 120; i++) { big = Q.addWalkIn(big, `p${i}`, now); if (i < 110) big = Q.removeTicket(big, `p${i}`, now); }
 ok(big.seq === 120 && Q.boardView(big, now).line[0].n === 111 && Q.boardView(big, now).line.length === 10, 'ticket numbers above 100 work');
 const messy = Q.cleanBoard({ day: 20261128, seq: '7', online: 'yes', avg: '25', staff: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`s${i}`, { name: 5, chair: '3', on: 'true', done: -2 }])), t: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`t${i}`, { n: '4', s: 'way', at: 'soon', eta: '900', src: 'pigeon', late: 'yes' }])), obs: 'x', call: { n: 'a', chair: 50, at: -1 }, note: 12345 });
-ok(messy.day === '' && messy.seq === 7 && messy.online === true && messy.avg === 25 && Object.keys(messy.staff).length === 12 && messy.staff.s0.name === '5' && messy.staff.s0.done === 0 && Object.keys(messy.t).length === 80 && messy.t.t0.eta === 120 && messy.t.t0.src === 'desk' && messy.t.t0.late === 1 && messy.t.t0.at === 0 && messy.obs.k === 0 && messy.call.chair === 30 && messy.note === '', 'a badly damaged saved queue is repaired, never trusted');
+ok(messy.day === '' && messy.seq === 7 && messy.online === true && messy.avg === 25 && Object.keys(messy.staff).length === 12 && messy.staff.s0.name === '5' && messy.staff.s0.done === 0 && Object.keys(messy.t).length === 80 && messy.t.t0.eta === 240 && messy.t.t0.src === 'desk' && messy.t.t0.late === 1 && messy.t.t0.at === 0 && messy.obs.k === 0 && messy.call.chair === 30 && messy.note === '', 'a badly damaged saved queue is repaired, never trusted');
 ok(Q.cleanBoard(null).seq === 0 && Q.cleanBoard('text').mode === 'auto' && Q.cleanBoard([]).online === true, 'nothing at all still gives a usable empty queue');
 const kept = Q.exampleBoard('busy', now, Q.setBarber(Q.openToday(null, now), 'b1', { name: 'Zed' }, now));
 ok(kept.staff.b1.name === 'Zed' && kept.updatedAt === 0 && Q.boardView(kept, now).level === 4, 'an example queue can be loaded while keeping the shop’s own barbers');

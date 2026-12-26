@@ -220,7 +220,7 @@ export async function findCardByMobile(shop: string, mobile: string): Promise<{ 
   if (!uid) return null;
   const card = await loadCard(shop, uid);
   if (!card) return null;
-  const who = await customerContact(uid).catch(() => null);
+  const who = await customerContact(shop, uid).catch(() => null);
   return { uid, name: who?.name ?? '', card, visits: await loadVisits(shop, uid, 3).catch(() => []) };
 }
 
@@ -296,17 +296,31 @@ const staffOf = (uid: string, d: Record<string, unknown>): StaffInfo => {
 // What the signed-in account really is: the owner (super admin), a staff login the owner
 // added, the first login on a site nobody owns yet ('new'), or an account that has not been
 // added ('none'). Only the super admin page uses this directly; everything else uses whoAmI.
-export async function realWho(): Promise<{ role: Role; staff: StaffInfo | null }> {
+// Reads one record, waiting out a weak connection. A read that fails because the internet dropped
+// says nothing about the person: without this, staff on poor wifi were told they are "a customer",
+// and customers were asked for their details again. A refusal by the database still comes straight back.
+async function readSure(path: [string, ...string[]]) {
   const { auth, db } = fb();
   const uid = auth.currentUser?.uid;
+  for (let n = 0; ; n++) {
+    try { return await getDoc(doc(db, ...path)); }
+    catch (e) {
+      const code = String((e as { code?: string }).code ?? '');
+      if (!/unavailable|deadline-exceeded|cancelled|aborted|internal|unknown/.test(code) || auth.currentUser?.uid !== uid) throw e;
+      await new Promise((r) => setTimeout(r, Math.min(8000, 500 * 2 ** n)));
+    }
+  }
+}
+export async function realWho(): Promise<{ role: Role; staff: StaffInfo | null }> {
+  const uid = fb().auth.currentUser?.uid;
   if (!uid) return { role: 'none', staff: null };
   try {
-    const o = await getDoc(doc(db, 'site', 'owner'));
+    const o = await readSure(['site', 'owner']);
     if (!o.exists()) return { role: 'new', staff: null };
     if (o.data().uid === uid) return { role: 'owner', staff: null };
   } catch { /* the site has an owner, and it is someone else */ }
   try {
-    const s = await getDoc(doc(db, 'staff', uid));
+    const s = await readSure(['staff', uid]);
     if (s.exists()) return { role: 'staff', staff: staffOf(uid, s.data()) };
   } catch { /* not a staff login */ }
   return { role: 'none', staff: null };
@@ -459,8 +473,7 @@ export const cleanMobile = (x: string) => x.replace(/[\s().-]/g, '');
 export const validMobile = (x: string) => /^\+?\d{9,15}$/.test(cleanMobile(x));
 const profileOf = (d: Record<string, unknown>): Profile => ({ name: String(d.name ?? ''), email: String(d.email ?? ''), mobile: String(d.mobile ?? ''), at: Number(d.at ?? 0), seen: Number(d.seen ?? 0) });
 export async function loadProfile(): Promise<Profile | null> {
-  const { auth, db } = fb();
-  const s = await getDoc(doc(db, 'customers', auth.currentUser!.uid));
+  const s = await readSure(['customers', fb().auth.currentUser!.uid]);
   return s.exists() ? profileOf(s.data()) : null;
 }
 export async function saveProfile(input: { name: string; mobile: string }, old: Profile | null): Promise<Profile> {
@@ -472,7 +485,12 @@ export async function saveProfile(input: { name: string; mobile: string }, old: 
   return p;
 }
 // The shop can ring a customer who is in the queue. Staff logins only, one customer at a time.
-export async function customerContact(uid: string): Promise<{ name: string; mobile: string } | null> {
+// Someone who works at several shops of their business first notes which one they are at: the
+// database opens a customer's record only to the shop whose queue or loyalty card they are in.
+export async function customerContact(shop: string, uid: string): Promise<{ name: string; mobile: string } | null> {
+  const me = fb().auth.currentUser?.uid;
+  const mine = me ? await getDoc(doc(fb().db, 'staff', me)).catch(() => null) : null;
+  if (mine?.exists()) await setDoc(doc(fb().db, 'staff', me!, 'now', 'shop'), { shop, at: Date.now() }).catch(() => { /* their own shop still works */ });
   const s = await getDoc(doc(fb().db, 'customers', uid));
   return s.exists() ? { name: String(s.data().name ?? ''), mobile: String(s.data().mobile ?? '') } : null;
 }

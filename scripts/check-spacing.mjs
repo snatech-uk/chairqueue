@@ -21,7 +21,7 @@ const VIEWS = [
 ];
 const OUT = path.resolve('.check'); await mkdir(OUT, { recursive: true });
 
-const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, protocolTimeout: 60000 });
+const b = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, protocolTimeout: 60000 });
 let problems = 0;
 
 for (const view of VIEWS) {

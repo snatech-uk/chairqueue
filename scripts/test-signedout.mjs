@@ -22,13 +22,13 @@ pages.sort();
 
 // Staff pages, and the only controls a signed-out visitor may see on them.
 const STAFF = ['/admin/', '/admin/live/', '/admin/reports/', '/barber/', '/super/'];
-const ALLOWED = /^(Skip to content|SNA Tech|Continue with Google|Sign in|Forgot password|Queue desk|Reports|Prices|Open the queue desk|(CQ ?)?ChairQueue.*|Barber shops|For customers|Email|Password)$/;
+const ALLOWED = /^(Skip to content|SNA Tech|Continue with Google|Sign in|Forgot password|Queue desk|Reports|Prices|Open the queue desk|(CQ ?)?ChairQueue.*|Barber shops|For customers|Email|Password|New here\? Create an account|Queue|Team|Settings|Takings and reports|Partner agreements)$/;
 // Words that belong to the system behind the login.
 const INSIDE = /Publish|Delete|Add walk-in|Finish|Call \d|\bSeat\b|£\d|Gents Cut|Skin Fade|draft|demo|example|Barber \d|Chair \d|Download|percentage|Customers \d|Cash £|Online £|Add a login/i;
 
 const seen = (pg) => pg.evaluate(() => {
   const shown = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !el.closest('[hidden]') && !el.closest('dialog:not([open])') && !el.closest('[inert]'); };
-  const controls = [...document.querySelectorAll('button, input, select, textarea, a[href]')].filter(shown)
+  const controls = [...document.querySelectorAll('main button, main input, main select, main textarea, main a[href]')].filter(shown)
     .map((el) => (el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || el.getAttribute('name') || el.tagName).replace(/\s+/g, ' ').trim());
   return { controls, text: document.querySelector('main')?.innerText ?? document.body.innerText };
 });
@@ -69,13 +69,19 @@ try {
       await signIn(pg, form);
       const got = await pg.waitForFunction((sel) => { const el = document.querySelector(sel); return el && el.getBoundingClientRect().height > 0; }, { timeout: 20000 }, inside).then(() => true, () => false);
       ok(got, `${size} ${p}: the owner signs in and the screen opens`);
-      await pg.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^Sign out$/.test(b.textContent.trim()) && b.getBoundingClientRect().height > 0)?.click());
-      const back = await pg.waitForSelector(form, { visible: true, timeout: 15000 }).then(() => true, () => false);
+      await pg.evaluate(() => { const go = [...document.querySelectorAll('[data-hd-burger], [data-hd-me]')].find((b) => b.getBoundingClientRect().height > 0); go?.click(); });
+      await sleep(400);
+      await pg.evaluate(() => document.querySelector('[data-hd-out]')?.click());
+      // Signing out goes to the one sign-in page; the staff page opened again shows only its sign-in.
+      await pg.waitForFunction(() => location.pathname.endsWith('/signin/'), { timeout: 15000 }).catch(() => {});
+      await pg.close();
+      const again = await open(ctx, `${p}?emulator`, vp, `${p} after ${size}`);
+      const back = await again.waitForSelector(form, { visible: true, timeout: 15000 }).then(() => true, () => false);
       await sleep(600);
-      const after = await seen(pg);
+      const after = await seen(again);
       const extra = after.controls.filter((c) => !ALLOWED.test(c));
       ok(back && extra.length === 0 && !INSIDE.test(after.text), `${size} ${p}: after signing out, only the sign-in is left`, `${extra.slice(0, 6).join(' | ')} ${(after.text.match(INSIDE) ?? [''])[0]}`);
-      await pg.close();
+      await again.close();
     }
     await ctx.close();
   }

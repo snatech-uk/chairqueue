@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "node scripts/build-embed.mjs && astro build",
+    "build:test": "node scripts/build-embed.mjs && PUBLIC_CQ_TEST_SHOPS=1 CQ_NO_SHOP_FETCH=1 PUBLIC_FB_API_KEY=fake PUBLIC_FB_AUTH_DOMAIN=test.local PUBLIC_FB_PROJECT_ID=hampton-barbers PUBLIC_FB_APP_ID=1:1:web:1 astro build --outDir dist-test",
     "preview": "astro preview",
     "astro": "astro",
     "deploy": "npm run build && npm run check && gh-pages -d dist --dotfiles --nojekyll",
