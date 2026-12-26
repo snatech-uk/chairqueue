@@ -287,7 +287,7 @@ try {
   ok(await shown(T, '[data-paid-note]') && /last free preview\. More previews are a paid feature, coming in the ChairQueue app/.test(await txt(T, '[data-paid-note]')), 'paid: after the last free preview, the result says more is a paid feature', await txt(T, '[data-paid-note]'));
   ok(await T.$eval('[data-another]', (b) => b.disabled), 'paid: and "Try another haircut" is switched off');
   await T.reload({ waitUntil: 'load' });
-  ok(await stepIs(T, 'paid') && /You have used your 3 free previews/.test(await txt(T, '[data-step="paid"]')) && /paid feature, coming in the ChairQueue app/.test(await txt(T, '[data-step="paid"]')), 'paid: coming back later shows "you have used your 3 free previews" and that more is paid', await txt(T, '[data-step="paid"]'));
+  ok(await stepIs(T, 'paid') && /You have used your 3 free previews/.test(await txt(T, '[data-step="paid"]')) && /paid feature, coming later/.test(await txt(T, '[data-step="paid"]')), 'paid: coming back later shows "you have used your 3 free previews" and that more is paid', await txt(T, '[data-step="paid"]'));
   ok(!(await shown(T, '[data-take]')) && !(await shown(T, '.tr__grid')) && !/month/i.test(await txt(T, '[data-step="paid"]').then((t) => t.replace('do not come back each month', ''))), 'paid: with no camera button and no haircut list, and no promise of more next month');
   const nPaid = asked.length;
   const jo = await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'jo@test.local', password: 'test-pass-1', returnSecureToken: true }) })).json();
