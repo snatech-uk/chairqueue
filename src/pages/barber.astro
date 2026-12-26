@@ -40,9 +40,9 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
 <script>
   import { addWalkIn, barberLabel, boardView, callNext, clockText, cutMinutes, minsText, removeTicket, setBarber, uncall } from '../lib/board';
   import { createDesk } from '../lib/desk';
-  import { finishAndPay, loadServices, type Service } from '../lib/paysheet';
+  import { finishAndPay, type Service } from '../lib/paysheet';
   import { signInHtml, wireSignIn } from '../lib/signin';
-  import { shopName } from '../lib/shops';
+  import { shopName, shopsFor } from '../lib/shops';
   import { money, type Sale } from '../lib/sales';
   import { changePassword } from '../lib/cloud';
   import { BARBER_KEY, esc, newId, read, write } from '../lib/store';
@@ -51,8 +51,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
 
   const root = document.querySelector<HTMLElement>('[data-barber-app]')!;
   const shops = JSON.parse(root.dataset.shops!) as { id: string; name: string }[];
-  let services = JSON.parse(root.dataset.services || '[]') as Service[];
-  loadServices(services).then((list) => { services = list; });
+  const services = JSON.parse(root.dataset.services || '[]') as Service[];
   const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
   const statusEl = $('#bp-status'), whoEl = $('[data-who]'), setupEl = $('[data-setup]'), chairEl = $('[data-chair]'), todayEl = $('[data-today]'), dockEl = $('[data-dock]');
   const waitingEl = $('[data-waiting]'), queueEl = $('[data-queue]'), summaryEl = $('[data-summary]'), account = $('#bp-account');
@@ -116,7 +115,8 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
     const linked = desk.role() === 'staff' && desk.me()?.b ? desk.me()! : null;
     if (linked && (me.shop !== linked.shop || me.id !== linked.b)) { me = { shop: linked.shop, id: linked.b }; write(BARBER_KEY, me); }
     // Any other staff login (front desk, shop admin) stays at its own shop.
-    const home = desk.role() === 'staff' ? desk.me()?.shop : undefined;
+    const covered = desk.role() === 'staff' && desk.me() ? shopsFor(desk.me()!) : null;
+    const home = covered && !covered.includes(me.shop) ? desk.me()!.shop : undefined;
     if (home && me.shop !== home) { me = { shop: home, id: '' }; write(BARBER_KEY, me); }
     root.dataset.accent = desk.email() ? me.shop : '';
     const b = desk.board(me.shop, now);

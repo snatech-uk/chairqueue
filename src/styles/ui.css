@@ -1002,3 +1002,5 @@ main.rp > .rp__body > h1, main.rp h1 { font-weight: 800; letter-spacing: -.035em
 .u-pass:not(.is-turn) .u-steps li.is-now::before { background: #fff; border-color: #d7263d; box-shadow: 0 0 0 .3rem rgb(215 38 61 / .18); }
 /* Very narrow phones: the status chip and the row's buttons get a line each, so they never touch. */
 @media (max-width: 379px) { .ui .u-row, .ui .u-phone .u-row { grid-template-areas: 'n who eta' 'n tags tags' 'n act act'; } .u-row__act { justify-self: start; } }
+/* Elements with their own display that the pages hide and show with the hidden attribute. */
+.u-perm[hidden], .adm [hidden], .u-panel[hidden], .u-viewas [hidden] { display: none !important; }

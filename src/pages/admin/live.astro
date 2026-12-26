@@ -172,6 +172,7 @@ const icons = {
           </select>
         </label>
         <fieldset class="u-perms" data-pd-perms><legend>What they can open and do</legend></fieldset>
+        <label class="u-perm" data-pd-all hidden><input type="checkbox" name="all" value="1" /><b>All our shops</b><small>They can work at every shop of the business, not just this one.</small></label>
         <label class="u-field" data-pd-chair>Which barber they are
           <select class="u-input" name="b" data-pd-b></select>
           <span class="u-hint">Their chair on the barber panel. Add barbers under “Barbers and chairs” first.</span>
@@ -186,9 +187,9 @@ const icons = {
 <script>
   import { addWalkIn, arrive, barberLabel, boardView, callNext, clearQueue, clockText, cutMinutes, dropBarber, lapsed, minsText, removeTicket, setBarber, setOptions, uncall, type LiveMode } from '../../lib/board';
   import { createDesk } from '../../lib/desk';
-  import { finishAndPay, loadServices, type Service } from '../../lib/paysheet';
+  import { finishAndPay, type Service } from '../../lib/paysheet';
   import { signInHtml, wireSignIn } from '../../lib/signin';
-  import { shopInfo, shopName } from '../../lib/shops';
+  import { bizOf, shopInfo, shopName, shopsFor, shopsOfBiz } from '../../lib/shops';
   import { customerContact } from '../../lib/cloud';
   import { esc, newId } from '../../lib/store';
   import * as cloud from '../../lib/cloud';
@@ -197,8 +198,7 @@ const icons = {
   import { trackForm } from '../../lib/dirty';
 
   const root = document.querySelector<HTMLElement>('[data-desk]')!;
-  let services = JSON.parse(root.dataset.services || '[]') as Service[];
-  loadServices(services).then((list) => { services = list; });
+  const services = JSON.parse(root.dataset.services || '[]') as Service[];
   const base = root.dataset.base ?? '';
   const emu = new URLSearchParams(location.search).has('emulator');
   const tabs = [...document.querySelectorAll<HTMLElement>('[data-tab]')];
@@ -216,10 +216,10 @@ const icons = {
   let logins: cloud.StaffInfo[] | null = null;   // the shop's team, for people who manage it
   let loginsFor = '';
   const loginsEl = $('[data-logins]'), loginList = $('[data-login-list]'), loginMsg = $('[data-login-msg]');
-  const reloadLogins = () => { const shop = tab; loginsFor = shop; cloud.listStaff(desk.role() === 'owner' ? undefined : desk.me()?.shop).then((list) => { if (loginsFor === shop) { logins = list; draw(); } }).catch(() => { logins = []; draw(); }); };
+  const reloadLogins = () => { const shop = tab; loginsFor = shop; cloud.listStaff(desk.role() === 'owner' ? undefined : shop).then((list) => { if (loginsFor === shop) { logins = list; draw(); } }).catch(() => { logins = []; draw(); }); };
 
   // What this login may do here (the database rules check the same).
-  const ALL: cloud.Perm[] = ['queue', 'chair', 'reports', 'team', 'settings'];
+  const ALL: cloud.Perm[] = cloud.PERMS;
   const myPerms = (): cloud.Perm[] => desk.role() === 'owner' ? ALL : desk.role() === 'staff' ? desk.me()?.perms ?? [] : [];
   const can = (p: cloud.Perm) => myPerms().includes(p);
   const full = () => desk.role() === 'owner' || desk.me()?.role === 'admin' || desk.me()?.role === 'coadmin';
@@ -329,11 +329,12 @@ const icons = {
   const mayManage = (l: cloud.StaffInfo) => !isMain(l) && l.uid !== cloud.currentUid() && (full() || (l.role !== 'coadmin' && l.perms.every((p) => can(p))));
 
   const draw = () => {
-    // A staff login sees and works its own shop only. The super admin sees every shop.
-    const own = desk.role() === 'staff' ? desk.me()?.shop : undefined;
-    if (own && tab !== own) tab = own;
-    tabs.forEach((btn) => { btn.hidden = Boolean(own) && btn.dataset.tab !== own; });
-    $('[data-shop-tabs]').hidden = Boolean(own) || shops.length < 2;
+    // A staff login sees and works the shops of its business it covers (its own shop, or every
+    // branch for the shop owner, co-admins and logins given all branches). The super admin sees every shop.
+    const own = desk.role() === 'staff' && desk.me() ? shopsFor(desk.me()!).filter((id) => shops.some((s) => s.id === id)) : null;
+    if (own?.length && !own.includes(tab)) tab = own[0];
+    tabs.forEach((btn) => { btn.hidden = Boolean(own) && !own!.includes(btn.dataset.tab!); });
+    $('[data-shop-tabs]').hidden = (own ? own.length : shops.length) < 2;
     $('[data-desk-shop]').textContent = shopName(tab);
     const now = Date.now();
     const b = desk.board(tab, now);
@@ -539,6 +540,10 @@ const icons = {
     const now = Date.now();
     bSel.innerHTML = Object.entries(desk.board(tab, now).staff).sort((x, y) => x[1].chair - y[1].chair).map(([id, x]) => `<option value="${id}">Chair ${x.chair}${x.name ? `, ${esc(x.name)}` : ''}</option>`).join('') || '<option value="">No barbers yet</option>';
     if (l?.b && [...bSel.options].some((o) => o.value === l.b)) bSel.value = l.b;
+    // "All our shops" is for businesses with more than one shop, given by someone who has them all.
+    const meWhole = desk.role() === 'owner' || (desk.me() ? cloud.wholeBiz(desk.me()!) : false);
+    $('[data-pd-all]').hidden = !(meWhole && shopsOfBiz(bizOf(tab)).length > 1);
+    $<HTMLInputElement>('input[name=all]', personForm).checked = Boolean(l?.all);
     paintPerms(l?.perms);
     $('[data-pd-msg]').hidden = true;
     personDlg.showModal();
@@ -559,7 +564,7 @@ const icons = {
     btn.disabled = true;
     try {
       if (editing) {
-        await cloud.saveStaffAccess(editing, role, perms, b);
+        await cloud.saveStaffAccess(editing, role, perms, b, f.get('all') === '1');
         personDlg.close();
         toast(`Access saved for ${editing.name}.`);
         reloadLogins();
@@ -571,7 +576,7 @@ const icons = {
         tell('Creating the login…');
         // No password typed: a long random one nobody knows, then an email to choose their own.
         const password = typed || Array.from(crypto.getRandomValues(new Uint8Array(18)), (x) => x.toString(36).padStart(2, '0')).join('');
-        const made = await cloud.createStaffLogin({ email, password, name, shop: tab, b, role, perms });
+        const made = await cloud.createStaffLogin({ email, password, name, shop: tab, b, role, perms, all: f.get('all') === '1' });
         let emailed = false;
         if (!typed) emailed = await cloud.sendSetPassword(made.email, `${location.origin}${base}/signin/`).then(() => true, () => false);
         personDlg.close();

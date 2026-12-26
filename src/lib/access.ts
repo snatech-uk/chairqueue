@@ -10,7 +10,7 @@
 //   owner         the shop owner (made by the super admin after the partner agreement)
 //   super         the super admin (SNA Tech): every shop
 import type { Perm, StaffInfo } from './cloud';
-import { shopName } from './shops';
+import { bizOf, business, shopName, shopsOfBiz } from './shops';
 
 export type Kind = 'guest' | 'customer' | 'barber' | 'desk' | 'staff' | 'coadmin' | 'owner' | 'super';
 export type Access = {
@@ -21,9 +21,10 @@ export type Access = {
   shop: string;        // the staff login's shop ('' for customers and the super admin)
   perms: Perm[];       // what a staff login may do at its shop (all of them for the super admin)
   b: string;           // a barber's profile at the shop, if any
+  all?: boolean;       // works at every shop of its business (shop owner, co-admins, or given all branches)
 };
 export const GUEST: Access = { kind: 'guest', uid: '', email: '', name: '', shop: '', perms: [], b: '' };
-const ALL: Perm[] = ['queue', 'chair', 'reports', 'team', 'settings'];
+const ALL: Perm[] = ['queue', 'chair', 'reports', 'team', 'settings', 'prices'];
 
 export const ROLE_LABEL: Record<Kind, string> = {
   guest: 'Signed out', customer: 'Customer', barber: 'Barber', desk: 'Front desk', staff: 'Staff',
@@ -35,6 +36,7 @@ export const PERM_LABEL: Record<Perm, [string, string]> = {
   reports: ['Takings and reports', 'Money: takings, sales, barbers’ percentages'],
   team: ['Team', 'Add, change and remove barbers and staff logins'],
   settings: ['Queue settings', 'Minutes per cut, how busy we look, the message to customers'],
+  prices: ['Prices', 'The shop’s own price list: categories, services and prices, special dates and the shop notice'],
 };
 
 const base = () => (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
@@ -48,14 +50,16 @@ export function accessOf(a: { uid: string; email: string; name: string } | null,
   if (who?.role === 'staff' && who.staff) {
     const s = who.staff;
     const kind: Kind = s.role === 'admin' ? 'owner' : s.role;
-    return { kind, uid: a.uid, email: a.email, name: nm(s.name || a.name), shop: s.shop, perms: s.perms, b: s.b };
+    return { kind, uid: a.uid, email: a.email, name: nm(s.name || a.name), shop: s.shop, perms: s.perms, b: s.b, all: s.role === 'admin' || s.role === 'coadmin' || s.all === true };
   }
   return { kind: 'customer', uid: a.uid, email: a.email, name: nm(customerName || a.name), shop: '', perms: [], b: '' };
 }
 
 export const isStaff = (x: Access) => x.kind !== 'guest' && x.kind !== 'customer';
 export const can = (x: Access, p: Perm) => x.perms.includes(p);
-export const roleLine = (x: Access) => x.kind === 'super' ? 'Super admin · every shop' : isStaff(x) ? `${ROLE_LABEL[x.kind]} · ${shopName(x.shop)}` : ROLE_LABEL[x.kind];
+// A login with every shop of its business is shown with the business's name once it has more than one shop.
+const placeOf = (x: Access) => (x.all && shopsOfBiz(bizOf(x.shop)).length > 1 ? business(bizOf(x.shop)).name : shopName(x.shop));
+export const roleLine = (x: Access) => x.kind === 'super' ? 'Super admin · every shop' : isStaff(x) ? `${ROLE_LABEL[x.kind]} · ${placeOf(x)}` : ROLE_LABEL[x.kind];
 
 export type Link = { id: string; href: string; label: string };
 // The main navigation for this person, in the order they use it.
@@ -67,6 +71,7 @@ export function navFor(x: Access): Link[] {
     { id: 'reports', href: url('/admin/reports/'), label: 'Takings' },
     { id: 'agreement', href: url('/agreement/'), label: 'Agreements' },
     { id: 'prices', href: url('/admin/'), label: 'Prices' },
+    { id: 'viewas', href: `${url('/super/')}#view-as`, label: 'View as' },
   ];
   if (isStaff(x)) {
     const out: Link[] = [];
@@ -74,6 +79,7 @@ export function navFor(x: Access): Link[] {
     if (can(x, 'chair')) out.push({ id: 'barber', href: withShop('/barber/'), label: 'My chair' });
     if (can(x, 'team')) out.push({ id: 'team', href: `${withShop('/admin/live/')}#team`, label: 'Team' });
     if (can(x, 'settings')) out.push({ id: 'settings', href: `${withShop('/admin/live/')}#settings`, label: 'Settings' });
+    if (can(x, 'prices')) out.push({ id: 'prices', href: withShop('/admin/'), label: 'Prices' });
     if (can(x, 'reports')) out.push({ id: 'reports', href: withShop('/admin/reports/'), label: 'Takings' });
     if (x.kind === 'owner') out.push({ id: 'agreement', href: url('/agreement/'), label: 'Agreement' });
     out.push({ id: 'tv', href: url(`/board/${encodeURIComponent(x.shop)}/`), label: 'Shop TV' });
@@ -91,7 +97,7 @@ export function homeOf(x: Access): Link {
   if (x.kind === 'guest') return { id: 'signin', href: url('/signin/'), label: 'Sign in' };
   if (x.kind === 'customer') return { id: 'account', href: url('/account/'), label: 'My account' };
   if (x.kind === 'super') return { id: 'super', href: url('/super/'), label: 'Super admin' };
-  const n = navFor(x).filter((l) => l.id !== 'tv' && l.id !== 'agreement' && l.id !== 'settings' && l.id !== 'team');
+  const n = navFor(x).filter((l) => l.id !== 'tv' && l.id !== 'agreement' && l.id !== 'settings' && l.id !== 'team' && l.id !== 'prices');
   return n[0] ?? { id: 'account', href: url('/account/'), label: 'My account' };
 }
 
@@ -115,6 +121,7 @@ export const NEED_TEXT: Record<string, string> = {
   'perm:reports': 'people who can see the shop’s takings',
   'perm:team': 'people who manage the shop’s team',
   'perm:settings': 'people who change the queue settings',
+  'perm:prices': 'people who manage the shop’s prices',
   any: 'signed-in people',
 };
 

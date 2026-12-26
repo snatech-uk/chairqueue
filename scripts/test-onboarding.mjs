@@ -19,6 +19,8 @@ let code = 1;
 try {
   const made = await (await newAccount('owner@test.local')).json();
   await fetch(`${DOCS}/site?documentId=owner`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ fields: { uid: { stringValue: made.localId } } }) });
+  // Every shop belongs to a business: the partner's business is added first.
+  await fetch(`${DOCS}/businesses?documentId=fade-lab-ltd`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ fields: { name: { stringValue: 'Fade Lab Ltd' }, prices: { stringValue: 'shop' }, updatedAt: { integerValue: String(Date.now()) } } }) });
   const own = await browser.createBrowserContext();
   const S = await open(own, '/super/?emulator', LAPTOP, 'super');
   await signIn(S, '#su-signin');
@@ -26,6 +28,8 @@ try {
 
   // ---------- 1. add the shop ----------
   await S.$eval('[data-new-shop]', (d) => { d.open = true; });
+  await S.waitForSelector('[data-biz-pick] option[value="fade-lab-ltd"]', { timeout: 15000 });
+  await S.select('[data-biz-pick]', 'fade-lab-ltd');
   await setValue(S, '[data-add-shop] input[name=name]', 'Fade Lab');
   await setValue(S, '[data-add-shop] input[name=area]', 'Orton');
   ok((await S.$eval('[data-add-shop] input[name=id]', (i) => i.value)) === 'fade-lab-orton', 'add: the web address is suggested from the name and area');

@@ -1,22 +1,31 @@
 ---
-// Prices and shop updates: the owner edits the price list, special hours and the shop notice here.
+// Prices: every shop has its own price list (categories, services and prices), special dates
+// and shop notice. The shop owner, co-admins and logins given the Prices permission change their
+// own shop's. The super admin picks any shop, or the default template new shops start from.
 import '../styles/ui.css';
 import Base from '../layouts/Base.astro';
-import { designs } from '../data/site';
+import { shops } from '../data/site';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 ---
-<Base noindex current="prices" need="super" title="Prices and shop updates · ChairQueue" description="Edit prices, special hours and notices." themeColor="#f5f4f0">
-  <main id="main" class="ui adm">
+<Base noindex current="prices" need="perm:prices" title="Prices · ChairQueue" description="Each shop's own price list, special dates and notice." themeColor="#f5f4f0">
+  <main id="main" class="ui adm" data-base={base} data-shops={JSON.stringify(shops.map((s) => s.id))}>
     <div class="adm__body">
-    <h1>Prices and shop updates</h1>
+    <h1><span data-adm-title>Prices</span></h1>
+    <label class="adm__pick" data-pick hidden>Price list for
+      <select id="adm-shop" data-adm-shop>
+        <option value="__template__">Default template (new shops start from this)</option>
+        {shops.map((s) => <option value={s.id}>{s.name}</option>)}
+      </select>
+    </label>
+    <p class="adm__intro" data-adm-intro></p>
     <div class="adm__pub" hidden>
-      <p id="status" role="status" aria-live="polite">Loading prices and shop updates…</p>
+      <p id="status" role="status" aria-live="polite">Loading prices…</p>
       <button type="button" id="publish" class="primary" disabled>Publish<span class="adm__wide"> to the website</span></button>
     </div>
 
     <section class="acct" id="account" aria-label="Your account"></section>
 
-    <p class="adm__note" hidden>Your edits are kept as a <strong>draft on this device</strong> until you press <strong>Publish to the website</strong>. Visitors see the new prices and shop updates after publication.</p>
+    <p class="adm__note" hidden>Your edits are kept as a <strong>draft on this device</strong> until you press <strong>Publish</strong>. Nobody else sees them before that.</p>
 
     <div id="editor" hidden></div>
 
@@ -29,9 +38,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     </section>
 
     <footer class="adm__foot" hidden>
-      <div class="adm__see">
-        <span>Preview your draft on:</span>
-        {designs.map((d) => <a href={`${base}/${d.id}/#prices`}>{d.name}</a>)}
+      <div class="adm__see" data-see>
+        <a data-see-link href="#">See this shop’s page</a>
       </div>
       <div class="adm__ops">
         <button type="button" id="export">Download price list</button>
@@ -44,25 +52,26 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 <script>
   import { menu as defaults, type Category } from '../data/site';
-  import { STORE_KEY, fetchLive } from '../lib/menu';
-  import { parseVisit, validOverride, VISIT_DRAFT_KEY, type HoursOverride } from '../lib/visit';
-  import { initializeApp } from 'firebase/app';
+  import { draftKey, fetchShopMenu, fetchTemplate, LEGACY_SHOP, TEMPLATE } from '../lib/menu';
+  import { parseVisit, validOverride, type HoursOverride } from '../lib/visit';
   import * as cloud from '../lib/cloud';
+  import { CONNECTED } from '../lib/store';
+  import { business, knownShopIds, shopInfo, shopsFor, shopsOfBiz, startShops } from '../lib/shops';
   import { signInHtml, wireSignIn } from '../lib/signin';
-  import { getFirestore, connectFirestoreEmulator, doc, setDoc, serverTimestamp } from 'firebase/firestore/lite';
 
-  const cfg = {
-    apiKey: import.meta.env.PUBLIC_FB_API_KEY, authDomain: import.meta.env.PUBLIC_FB_AUTH_DOMAIN,
-    projectId: import.meta.env.PUBLIC_FB_PROJECT_ID, appId: import.meta.env.PUBLIC_FB_APP_ID,
-  };
-  const connected = Boolean(cfg.apiKey && cfg.projectId);
-  const app = connected ? initializeApp(cfg) : null;
-  const db = app ? getFirestore(app) : null;
-  // Local testing only (never on the real site): add ?emulator to use the Firebase emulators.
-  if (db && /^(localhost|127\.0\.0\.1|.+\.test)$/.test(location.hostname) && new URLSearchParams(location.search).has('emulator')) {
-    const m = /^(\d{4,5})-(\d{4,5})$/.exec(new URLSearchParams(location.search).get('emulator') ?? '');
-    connectFirestoreEmulator(db, '127.0.0.1', m ? Number(m[2]) : 8080);
-  }
+  const connected = CONNECTED;
+  const main = document.querySelector<HTMLElement>('.adm')!;
+  const base = main.dataset.base ?? '';
+  const picker = document.querySelector<HTMLSelectElement>('[data-adm-shop]')!;
+  const titleEl = document.querySelector<HTMLElement>('[data-adm-title]')!;
+  const introEl = document.querySelector<HTMLElement>('[data-adm-intro]')!;
+  const seeLink = document.querySelector<HTMLAnchorElement>('[data-see-link]')!;
+  const emuQ = /[?&](emulator(?:=[^&]*)?)/.exec(location.search)?.[1] ?? '';
+  // What is being edited: one shop's list, or the default template. Starts from ?shop=.
+  let target = new URLSearchParams(location.search).get('shop') ?? '';
+  const isTemplate = () => target === TEMPLATE;
+  const visitKey = () => `hb-visit-v1:${target}`;
+  let sharedBiz = ''; // set while the shop being edited uses its business's shared price list
 
   const root = document.getElementById('editor')!;
   const status = document.getElementById('status')!;
@@ -82,7 +91,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   let liveVisit = parseVisit();
   let visit = parseVisit();
   let user: cloud.Account | null = null;
-  let allowed: boolean | null = null; // whether this login is the owner
+  let allowed: boolean | null = null; // whether this login may change prices
   let ready = false;
   let publishing = false;
   const canPublish = () => Boolean(user) && allowed === true && ready && !publishing;
@@ -94,8 +103,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
   const saveDraft = () => {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(state));
-      localStorage.setItem(VISIT_DRAFT_KEY, JSON.stringify(visit));
+      localStorage.setItem(draftKey(target), JSON.stringify(state));
+      if (!isTemplate()) localStorage.setItem(visitKey(), JSON.stringify(visit));
       status.textContent = 'Draft saved on this device. Not published yet.';
     } catch {
       status.textContent = 'Could not save the draft on this device';
@@ -216,8 +225,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   });
 
   document.getElementById('reset')!.addEventListener('click', () => {
-    if (!confirm('Discard unpublished changes to prices, special hours and the shop notice on this device?')) return;
-    try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(VISIT_DRAFT_KEY); } catch { /* nothing stored */ }
+    if (!confirm(`Discard unpublished changes to ${isTemplate() ? 'the default template' : `${shopInfo(target).name}’s prices, special dates and notice`} on this device?`)) return;
+    try { localStorage.removeItem(draftKey(target)); localStorage.removeItem(visitKey()); } catch { /* nothing stored */ }
     state = clone(live);
     visit = structuredClone(liveVisit);
     render();
@@ -228,52 +237,51 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   document.getElementById('export')!.addEventListener('click', () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(tidy(state), null, 2)], { type: 'application/json' }));
-    a.download = 'chairqueue-prices.json';
+    a.download = `prices-${isTemplate() ? 'template' : target}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
   });
 
   // ---------- Publishing ----------
   publishBtn.addEventListener('click', async () => {
-    if (!db || !user || !canPublish()) return;
-    const publisher = user;
+    if (!user || !canPublish()) return;
     const out = tidy(state);
     if (!out.length) { status.textContent = 'Add at least one service before publishing.'; return; }
     const nextVisit = structuredClone(visit);
     nextVisit.notice = nextVisit.notice.trim();
-    if (!nextVisit.overrides.every(validOverride)) {
+    if (!isTemplate() && !nextVisit.overrides.every(validOverride)) {
       status.textContent = 'Enter a date and valid opening hours for each row, or mark it closed.';
       return;
     }
-    if (new Set(nextVisit.overrides.map(({ date }) => date)).size !== nextVisit.overrides.length) {
+    if (!isTemplate() && new Set(nextVisit.overrides.map(({ date }) => date)).size !== nextVisit.overrides.length) {
       status.textContent = 'Use one entry per special date.';
       return;
     }
+    const shop = target;
     publishing = true;
     refresh();
-    const locked = [root, notice.closest<HTMLElement>('section')!, document.querySelector<HTMLElement>('.adm__foot')!];
+    const locked = [root, notice.closest<HTMLElement>('section')!, document.querySelector<HTMLElement>('.adm__foot')!, picker];
     locked.forEach((element) => { element.inert = true; });
     status.textContent = 'Publishing…';
-    const write = () => setDoc(doc(db, 'site', 'menu'), { json: JSON.stringify(out), ...(nextVisit.notice || nextVisit.overrides.length ? { visit: JSON.stringify(nextVisit) } : {}), updatedAt: serverTimestamp() });
-    const denied = (err: unknown) => String((err as { code?: string }).code ?? '').includes('permission');
     try {
-      try {
-        await write();
-      } catch (err) {
-        if (!denied(err)) throw err;
-        // Nobody owns the price list yet: claim it for this account, then publish.
-        await setDoc(doc(db, 'site', 'owner'), { uid: publisher.uid });
-        await write();
+      if (shop === TEMPLATE) await cloud.saveTemplate(out);
+      else {
+        if (sharedBiz) await cloud.saveBizMenu(sharedBiz, out);
+        await cloud.saveShopMenu(shop, out, nextVisit);
+        // Hampton's own website may still read the list from before; keep it in step.
+        if (shop === LEGACY_SHOP) await cloud.saveLegacyMenu(out, nextVisit).catch(() => { /* the shop's own list is what ChairQueue uses */ });
       }
-      try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(VISIT_DRAFT_KEY); } catch { /* nothing stored */ }
-      live = clone(out); state = clone(out);
-      liveVisit = structuredClone(nextVisit); visit = structuredClone(nextVisit);
-      render();
-      drawHours();
-      status.textContent = 'Published prices and shop updates.';
+      try { localStorage.removeItem(draftKey(shop)); localStorage.removeItem(`hb-visit-v1:${shop}`); } catch { /* nothing stored */ }
+      if (shop === target) {
+        live = clone(out); state = clone(out);
+        liveVisit = structuredClone(nextVisit); visit = structuredClone(nextVisit);
+        render();
+        drawHours();
+        status.textContent = shop === TEMPLATE ? 'Published the default template. Shops added from now on start from it.' : `Published. ${shopInfo(shop).name}’s pages, desk and barbers now use this list.`;
+      }
     } catch (err) {
-      status.textContent = denied(err)
-        ? 'This account is not allowed to change the prices. Sign in with the account that set this up.'
+      status.textContent = cloud.denied(err)
+        ? 'This login is not allowed to change this price list.'
         : 'Publishing failed. Check your internet connection and try again.';
     }
     publishing = false;
@@ -282,39 +290,68 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   });
 
   // ---------- Account ----------
+  // The super admin may open any shop's list and the template; a shop's own login only its shop's.
+  let superAdmin = false;
+  let myShop = '';
+  let myShops: string[] = [];
   const drawAccount = (msg = '') => {
     const note = msg ? `<p class="acct__msg" role="alert">${esc(msg)}</p>` : '';
     if (!connected) account.innerHTML = '<p><strong>Not connected.</strong> This copy of the site has no Firebase settings, so drafts stay on this device and cannot be published.</p>';
-    else if (!user) account.innerHTML = `<div class="u-gate"><h2>Sign in to change prices</h2><p class="u-hint">For the owner only.</p>${signInHtml({ formId: 'signin' })}${note}</div>`;
+    else if (!user) account.innerHTML = `<div class="u-gate"><h2>Sign in to change prices</h2><p class="u-hint">For the shop owner, and staff the shop has given the Prices permission.</p>${signInHtml({ formId: 'signin' })}${note}</div>`;
     else if (allowed === null) account.innerHTML = '<p>Checking this login…</p>';
-    else if (!allowed) account.innerHTML = `<p><strong>Only the owner can change prices.</strong> You are signed in as ${esc(user.email)}. <button type="button" data-acct="out" class="link">Sign out</button></p>`;
+    else if (!allowed) account.innerHTML = `<p><strong>This login cannot change prices.</strong> You are signed in as ${esc(user.email)}. Ask the shop owner to add Prices to your login under Team. <button type="button" data-acct="out" class="link">Sign out</button></p>`;
     else account.innerHTML = note; // the site header shows who is signed in, with Sign out
-    // Nothing of the editor is shown, and nothing can be changed, until the owner is signed in.
+    // Nothing of the editor is shown, and nothing can be changed, until an allowed login is signed in.
     const open = Boolean(user) && allowed === true;
-    document.querySelector('.adm')!.classList.toggle('is-out', !open);
-    document.querySelector<HTMLElement>('.adm__body')!.querySelectorAll<HTMLElement>('.adm__pub, .adm__note, #editor, section.cat, .adm__foot').forEach((el) => { el.hidden = !open; });
+    main.classList.toggle('is-out', !open);
+    document.querySelector<HTMLElement>('.adm__body')!.querySelectorAll<HTMLElement>('.adm__pub, .adm__note, #editor, section.cat, .adm__foot, .adm__intro').forEach((el) => { el.hidden = !open; });
+    document.querySelector<HTMLElement>('[data-pick]')!.hidden = !(open && (superAdmin || myShops.length > 1));
+    if (open) document.querySelector<HTMLElement>('section.cat[aria-labelledby="visit-settings-title"]')!.hidden = isTemplate();
     refresh();
   };
   wireSignIn(account, { formId: 'signin' });
   account.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-acct="out"]')) cloud.accountSignOut(); });
-  if (connected) cloud.onAccount(async (a) => {
-    user = a; allowed = null; drawAccount();
-    if (!a) return;
-    const who = await cloud.whoAmI();
-    if (user?.uid !== a.uid) return;
-    allowed = who.role === 'owner' || who.role === 'new';
-    drawAccount();
-  });
-  else drawAccount();
 
-  // ---------- Start: draft first, otherwise what is on the website now ----------
-  (async () => {
-    const fetched = await fetchLive();
-    if (fetched?.menu.length) live = fetched.menu;
-    if (fetched) liveVisit = fetched.visit;
+  // ---------- Loading one list: this device's draft first, otherwise what is published ----------
+  let turn = 0;
+  const open = async (next: string) => {
+    const mine = ++turn;
+    target = next;
+    ready = false;
+    refresh();
+    const url = new URL(location.href);
+    url.searchParams.set('shop', target);
+    history.replaceState(null, '', url);
+    picker.value = target;
+    const name = isTemplate() ? 'Default template' : shopInfo(target).name;
+    titleEl.textContent = isTemplate() ? 'Prices: default template' : `Prices: ${name}`;
+    introEl.textContent = isTemplate()
+      ? 'Every new shop starts with a copy of this list. After that each shop has its own: changing the template does not change any shop’s prices.'
+      : `${name}’s own price list, special dates and notice. Only ${name} uses it: its page, its desk and its barbers.`;
+    seeLink.href = `${base}/queue/${encodeURIComponent(target)}/${emuQ ? `?${emuQ}` : ''}#prices`;
+    document.querySelector<HTMLElement>('[data-see]')!.hidden = isTemplate();
+    drawAccount(); // the template has no special dates or notice
+    status.textContent = 'Loading…';
+    let from: 'shop' | 'business' | 'legacy' | 'template' = 'shop';
+    let publishedTemplate = true;
+    sharedBiz = '';
+    if (isTemplate()) {
+      const t = await fetchTemplate();
+      live = t.menu; liveVisit = parseVisit(); publishedTemplate = t.published;
+    } else {
+      const m = await fetchShopMenu(target);
+      live = m.menu.length ? m.menu : clone(defaults); liveVisit = m.visit; from = m.from;
+      if (m.shared) sharedBiz = m.biz;
+    }
+    if (mine !== turn) return;
+    // A business that chose one price list for all its shops: this list is that shared one.
+    if (sharedBiz) {
+      const others = shopsOfBiz(sharedBiz).filter((id) => id !== target).map((id) => shopInfo(id).name);
+      introEl.textContent = `${business(sharedBiz).name} uses one price list at all its shops${others.length ? ` (also ${others.join(', ')})` : ''}. Changing it here changes it everywhere. Special dates and the notice are ${name}’s own.`;
+    }
     let draft: Category[] | null = null;
     let visitDraft: string | null = null;
-    try { const s = localStorage.getItem(STORE_KEY); if (s) draft = JSON.parse(s); visitDraft = localStorage.getItem(VISIT_DRAFT_KEY); } catch { /* ignore a broken draft */ }
+    try { const s = localStorage.getItem(draftKey(target)); if (s) draft = JSON.parse(s); visitDraft = isTemplate() ? null : localStorage.getItem(visitKey()); } catch { /* ignore a broken draft */ }
     state = clone(draft ?? live);
     visit = structuredClone(liveVisit);
     if (visitDraft) {
@@ -326,16 +363,53 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     render();
     drawHours();
     notice.closest('section')!.inert = false;
+    drawAccount();
     ready = true;
     refresh();
-    status.textContent = draft || visitDraft ? 'You have an unpublished draft on this device.' : fetched ? 'Showing the published prices.' : 'Showing the built-in prices. Nothing has been published yet.';
-  })();
+    status.textContent = draft || visitDraft ? 'You have an unpublished draft on this device.'
+      : isTemplate() ? (publishedTemplate ? 'Showing the published template.' : 'Showing the built-in template. Publish it to make it yours.')
+      : from === 'business' ? `Showing ${business(sharedBiz).name}’s shared price list.`
+      : from === 'template' ? `${name} has not published its own list yet, so it uses the default template. Change it and publish.`
+      : 'Showing the published prices.';
+  };
+  // Drafts are kept per list on this device, so switching lists loses nothing.
+  picker.addEventListener('change', () => open(picker.value));
+
+  // Shops added since this copy of the site was built still appear in the picker.
+  startShops();
+  const addShopOptions = () => {
+    for (const id of knownShopIds()) if ((superAdmin || myShops.includes(id) || allowed === null) && ![...picker.options].some((o) => o.value === id)) picker.add(new Option(shopInfo(id).name, id));
+  };
+  document.addEventListener('hb-shops', addShopOptions);
+  addShopOptions();
+
+  if (connected) cloud.onAccount(async (a) => {
+    user = a; allowed = null; drawAccount();
+    if (!a) return;
+    const who = await cloud.whoAmI();
+    if (user?.uid !== a.uid) return;
+    superAdmin = who.role === 'owner';
+    myShop = who.role === 'staff' && who.staff?.perms.includes('prices') ? who.staff.shop : '';
+    myShops = myShop && who.staff ? shopsFor(who.staff) : [];
+    allowed = superAdmin || Boolean(myShop);
+    // A shop's login picks among its own business's shops only (when it has more than one).
+    if (!superAdmin) [...picker.options].forEach((o) => { if (!myShops.includes(o.value)) o.remove(); });
+    drawAccount();
+    if (!allowed) return;
+    // A shop's login always works on its own shop's list, whatever the address says.
+    const wanted = superAdmin ? (target === TEMPLATE || knownShopIds().includes(target) || [...picker.options].some((o) => o.value === target) ? target : (JSON.parse(main.dataset.shops ?? '[]')[0] ?? TEMPLATE)) : (myShops.includes(target) ? target : myShop);
+    open(wanted || TEMPLATE);
+  });
+  else drawAccount();
 </script>
 
 <style is:global>
   .adm__body { display: grid; gap: 1rem; padding: 1.3rem var(--pad) 5rem; max-width: 66rem; margin-inline: auto; }
   .adm__body > * { min-width: 0; }
   .adm h1 { font: 800 clamp(1.7rem, 4.5vw, 2.4rem)/1.05 var(--display); letter-spacing: -.035em; }
+  .adm__pick { display: grid; gap: .3rem; max-width: 30rem; font-size: .8rem; font-weight: 650; color: var(--muted); }
+  .adm__pick select { min-height: 2.75rem; padding: .4rem .7rem; border: 1px solid var(--line2); border-radius: 12px; background: #fff; color: var(--text); font: inherit; font-size: 1rem; font-weight: 600; }
+  .adm__intro { color: var(--muted); font-size: .95rem; max-width: 46rem; }
   .adm h2 { font: 750 1.2rem/1.15 var(--display); letter-spacing: -.02em; margin-bottom: .7rem; }
   /* The status and the Publish button stay in reach while the owner scrolls a long price list. */
   .adm__pub { position: sticky; top: .6rem; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: .6rem 1rem; padding: .5rem .5rem .5rem 1rem; border-radius: 16px; border: 1px solid var(--line2); background: rgb(255 255 255 / .88); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 14px 34px rgb(0 0 0 / .5); }

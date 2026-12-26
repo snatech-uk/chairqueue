@@ -143,3 +143,10 @@ body.cq-shell { background: #f6f7f9; }
   body.cq-shell .cq-ft { display: none; }
   body.cq-shell .u-tabs[data-desk-tabs] { display: none; }
 }
+
+/* View as: the super admin is seeing the site as someone else. Always on top, never in the way of the page. */
+.cq-viewas { position: fixed; left: 50%; bottom: max(.75rem, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 200; display: flex; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100vw - 1.5rem); padding: .55rem .6rem .55rem 1rem; background: #d7263d; color: #fff; border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / .35); font: 600 .9rem/1.3 var(--cq-font, system-ui, sans-serif); }
+.cq-viewas > span { display: grid; min-width: 0; }
+.cq-viewas small { font-weight: 500; opacity: .9; font-size: .78rem; }
+.cq-viewas button { flex: none; min-height: 2.5rem; padding: 0 .9rem; border: 1px solid rgb(255 255 255 / .7); border-radius: 8px; background: #fff; color: #111214; font: inherit; font-weight: 700; cursor: pointer; }
+.cq-viewas button:hover { background: #f1f1f1; }

@@ -1,7 +1,7 @@
 // The step shown when a barber finishes a cut: what did the customer have, and did they pay
 // in cash or online? It only writes the payment down. No money moves through this screen.
 import { serving } from './board';
-import { fetchLive } from './menu';
+import { fetchShopMenu } from './menu';
 import { dayLabel, discounted, money, penceOf, type PayMethod, type Sale, type SaleInput } from './sales';
 import { loadShops, shopInfo } from './shops';
 import { esc } from './store';
@@ -11,12 +11,19 @@ import type { Visit } from './cloud';
 export type Service = { name: string; price: number };
 type Toast = (msg: string, action?: { label: string; run: () => void }) => void;
 
-// The services a barber can tap: the published price list if there is one, else the built-in list.
-export async function loadServices(builtIn: Service[]): Promise<Service[]> {
-  const live = await fetchLive();
-  const list = (live?.menu ?? []).flatMap((c) => (c.items ?? []).map((i) => ({ name: String(i.name ?? '').trim(), price: penceOf(i.price) }))).filter((s) => s.name);
-  return list.length ? list : builtIn;
+// The services a barber can tap: that shop's own price list (or, until it has published one,
+// the default template). `fallback` is only used when the list cannot be read at all.
+const lists = new Map<string, Promise<Service[]>>();
+export function servicesFor(shop: string, fallback: Service[] = []): Promise<Service[]> {
+  if (!lists.has(shop)) {
+    lists.set(shop, fetchShopMenu(shop)
+      .then((m) => m.menu.flatMap((c) => (c.items ?? []).map((i) => ({ name: String(i.name ?? '').trim(), price: penceOf(i.price) }))).filter((s) => s.name))
+      .catch(() => []));
+  }
+  return lists.get(shop)!.then((list) => (list.length ? list : fallback));
 }
+// Kept for pages that warm the list up early; the payment step always asks for its own shop.
+export const loadServices = async (builtIn: Service[], shop = ''): Promise<Service[]> => (shop ? servicesFor(shop, builtIn) : builtIn);
 
 // The customer's loyalty card, for the step: stamps so far, stamps needed, and their last visit.
 export type CardNote = { stamps: number; need: number; last?: Visit };
@@ -147,7 +154,8 @@ const paid = (x: Sale) => (x.pay === 'none' ? (x.free ? 'free haircut from the l
 
 // Used by the queue desk and the barber panel: ask what was sold and how it was paid, finish
 // the cut, then offer a "Change" button for a few seconds in case of a wrong tap.
-export async function finishAndPay(desk: Desk, shop: string, barberId: string, services: Service[], toast: Toast): Promise<void> {
+export async function finishAndPay(desk: Desk, shop: string, barberId: string, fallback: Service[], toast: Toast): Promise<void> {
+  const services = await servicesFor(shop, fallback);
   const b = desk.board(shop);
   const cur = serving(b, barberId);
   const s = b.staff[barberId];
