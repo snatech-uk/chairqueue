@@ -36,6 +36,8 @@ const stop = (code, reason, message) => new HttpsError(code, message, { reason }
 const memberRef = (uid) => main().doc(`tryonUsers/${uid}/months/all`);
 const madeRef = (biz, shop, now) => ownerDb(biz).doc(`tryonShops/${shop}/months/${monthKey(now)}`);
 async function reserve(uid, biz, shop, cap, now) {
+  const full = () => stop('resource-exhausted', 'shop', 'This shop has reached its limit for the month.');
+  if (whole((await madeRef(biz, shop, now).get()).data()?.n, 0, 1e9, 0) >= cap && whole((await memberRef(uid).get()).data()?.n?.total, 0, 1e6, 0) < FREE_PREVIEWS) throw full(); // nothing is counted
   const used = await main().runTransaction(async (tx) => {
     const u = await tx.get(memberRef(uid));
     const n = whole(u.data()?.n?.total, 0, 1e6, 0);
@@ -46,7 +48,7 @@ async function reserve(uid, biz, shop, cap, now) {
   try {
     await ownerDb(biz).runTransaction(async (tx) => {
       const made = whole((await tx.get(madeRef(biz, shop, now))).data()?.n, 0, 1e9, 0);
-      if (made >= cap) throw stop('resource-exhausted', 'shop', 'This shop has reached its limit for the month.');
+      if (made >= cap) throw full();
       tx.set(madeRef(biz, shop, now), { n: made + 1, until: monthEnd(now) }, { merge: true });
     });
   } catch (e) { await memberBack(uid, shop); throw e; }

@@ -12,7 +12,10 @@ const enc = (v) => typeof v === 'number' ? { integerValue: String(v) } : typeof 
 const SAM = await key('sam'), OTHER = await key('newcust');
 const at = url(`boards/hampton-vale/alerts/${uid.sam}`);
 const save = (data, token = SAM, url = at) => fetch(`${url}?${Object.keys(data).map((k) => `updateMask.fieldPaths=${k}`).join('&')}`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, enc(v)])) }) }).then((r) => r.status);
-const board = (fields, mask) => fetch(`${url('boards/hampton-vale')}?updateMask.fieldPaths=${encodeURIComponent(mask)}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields }) });
+const write = (fields, mask) => fetch(`${url('boards/hampton-vale')}?updateMask.fieldPaths=${encodeURIComponent(mask)}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields }) });
+// The phone that changes the queue tells the server, as the site does.
+const moved = () => fetch('http://127.0.0.1:5001/demo-chairqueue/europe-west2/queueMoved', { method: 'POST', headers: { Authorization: `Bearer ${SAM}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ data: { shop: 'hampton-vale' } }) });
+const board = async (fields, mask) => { await write(fields, mask); await moved(); };
 const wait = async (test) => { for (let i = 0; i < 40; i++) { const m = got.find(test); if (m) return m; await sleep(250); } return null; };
 const FCM = 'app-token:0123456789_abcdefghij', LIVE = 'ab'.repeat(40);
 const base = { day, at: now, name: 'Hampton Barbers', page: '/queue/hampton-vale/', lead: 180 };

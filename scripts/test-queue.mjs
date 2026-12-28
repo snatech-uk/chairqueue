@@ -5,9 +5,9 @@
 import puppeteer from 'puppeteer-core';
 import { readFile, stat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { url, addLogin, renameBarber } from './harness.mjs';
+import { newAccount, url, addLogin, renameBarber } from './harness.mjs';
 
-const DIST = path.resolve(process.env.HB_DIST ?? 'dist'), ORIGIN = 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
+const DIST = path.resolve(process.env.HB_DIST ?? 'dist-test'), ORIGIN = 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
 const OUT = path.resolve(process.argv[2] ?? '.check');
 await mkdir(OUT, { recursive: true });
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
@@ -86,10 +86,7 @@ const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true };
 const LAPTOP = { width: 1366, height: 900 };
 const TV = { width: 1920, height: 1080 };
 
-const made = await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ email: 'owner@test.local', password: 'test-pass-1', returnSecureToken: true }),
-})).json();
+const made = await (await newAccount('owner@test.local')).json();
 // The site's owner (the super admin), as on the real project.
 
 try {

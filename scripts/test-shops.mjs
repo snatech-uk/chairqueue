@@ -51,14 +51,14 @@ try {
   ok(await waitText(A, '[data-login-msg]', /Login created for Kay/), 'owner: makes a shop admin for Kings', await txt(A, '[data-login-msg]'));
   ok(await waitText(A, '[data-login-list]', /Kay kay@test\.local · Co-admin/), 'owner: the login list says who is a shop admin, and where', (await txt(A, '[data-login-list]')).slice(0, 120));
 
-  // ---------- the shop admin: one shop only ----------
+  // ---------- a co-admin: that owner's shops only ----------
   const kay = await browser.createBrowserContext();
   const K = await open(kay, '/admin/live/?emulator', LAPTOP, 'shop-admin-desk');
   await signIn(K, '#qd-signin', 'kay@test.local', 'admin-pass-1');
   await K.waitForSelector('[data-add]', { visible: true, timeout: 20000 });
   await sleep(800);
   const tabs = await K.$$eval('[data-tab]', (bs) => bs.filter((b) => !b.hidden).map((b) => b.dataset.tab));
-  ok(tabs.join() === 'kings', 'shop admin: the desk shows their own shop only', tabs.join());
+  ok(tabs.join() === 'kings,rivergate', 'co-admin: the desk shows their own owner’s shops only', tabs.join());
   await setValue(K, '[data-add] input', 'Walker');
   await submit(K, '[data-add]');
   ok(await waitText(K, '[data-queue]', /1 Walker/), 'shop admin: runs their own shop’s queue', (await txt(K, '[data-queue]')).slice(0, 60));
@@ -72,7 +72,7 @@ try {
   const KR = await open(kay, '/admin/reports/?emulator', LAPTOP, 'shop-admin-reports');
   ok(await KR.waitForFunction(() => { const b = document.querySelector('[data-tiles]'); return b && b.getBoundingClientRect().height > 0; }, { timeout: 20000 }).then(() => true, () => false), 'shop admin: can open the takings');
   const sel = await KR.$eval('#rp-shop', (s) => ({ value: s.value, open: [...s.options].filter((o) => !o.disabled).map((o) => o.value).join() }));
-  ok(sel.value === 'kings' && sel.open === 'kings', 'shop admin: the takings are for their own shop only', JSON.stringify(sel));
+  ok(sel.value === '' && sel.open === ',kings,rivergate', 'co-admin: the takings are for their own owner’s shops only', JSON.stringify(sel));
   const KS = await open(kay, '/super/?emulator', LAPTOP, 'shop-admin-super');
   ok(await waitText(KS, '.cq-guard', /super admin/i) && !(await shown(KS, '[data-body]')), 'shop admin: cannot open the owner’s panel', await txt(KS, 'main'));
   const KP = await open(kay, '/admin/?emulator', LAPTOP, 'shop-admin-prices');
@@ -86,7 +86,7 @@ try {
   await KB.waitForFunction(() => document.querySelectorAll('[data-setup] [data-shop]').length > 0, { timeout: 20000 }).catch(() => {});
   await sleep(1500);
   const pick = await KB.$$eval('[data-setup] [data-shop]', (bs) => bs.map((b) => b.dataset.shop));
-  ok(pick.join() === 'kings', 'shop admin: the barber panel offers their own shop only', pick.join());
+  ok(pick.join() === 'kings,rivergate', 'co-admin: the barber panel offers their own owner’s shops only', pick.join());
 
   // ---------- a busy shop points to a quieter branch ----------
   const AH = await open(own, '/admin/live/?shop=rivergate&emulator', LAPTOP, 'owner-desk-rivergate');
