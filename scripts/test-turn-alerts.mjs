@@ -206,10 +206,10 @@ try {
       PushManager.prototype.getSubscription = async () => null;
       PushManager.prototype.subscribe = async () => sub;
     }, 'https://127.0.0.1:5897/send/kim');
+    answer = 410; // the phone has turned alerts off in its settings (switching alerts on already sends what is due)
     await tap(K, '[data-alerts-on]');
     await waitText(K, '[data-alerts]', /Turn alerts are on/, 15000);
     const kim = await ticketId(8);
-    answer = 410; // the phone has turned alerts off in its settings
     await change({ avg: 5, updatedAt: Date.now() });
     let forgotten = false;
     for (let i = 0; i < 60 && !forgotten; i++) { await sleep(250); forgotten = !(await alertDoc(kim)); }
