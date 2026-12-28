@@ -609,10 +609,11 @@ export async function moneyShops(all: string[]): Promise<string[]> {
   const mine = shopsFor(who.staff);
   return all.filter((s) => mine.includes(s));
 }
-export type ShopDetails = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: 'setup' | 'live' | 'paused'; queue: number; area: string; website: string; geo?: [number, number] | null };
+const monthNow = () => new Date().toISOString().slice(0, 7);
+export type ShopDetails = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; askAi: number; askCap: number; reviews: number; loyalty: number; status: 'setup' | 'live' | 'paused'; queue: number; area: string; website: string; geo?: [number, number] | null };
 const within = (x: number, max: number) => Math.min(max, Math.max(0, Math.round(x) || 0));
 export const saveShopDetails = (shop: string, d: ShopDetails) => setDoc(doc(fb().db, 'shops', shop), {
-  name: d.name.trim().slice(0, 40), place: d.place.trim().slice(0, 160), phone: d.phone.trim().slice(0, 24), hours: d.hours.trim().slice(0, 200), directionsUrl: d.directionsUrl.trim().slice(0, 300), offer: within(d.offer, 50), tryOn: within(d.tryOn, 20), tryCap: within(d.tryCap, 5000), loyalty: d.loyalty >= 2 ? within(d.loyalty, 20) : 0,
+  name: d.name.trim().slice(0, 40), place: d.place.trim().slice(0, 160), phone: d.phone.trim().slice(0, 24), hours: d.hours.trim().slice(0, 200), directionsUrl: d.directionsUrl.trim().slice(0, 300), offer: within(d.offer, 50), tryOn: within(d.tryOn, 20), tryCap: within(d.tryCap, 5000), askAi: d.askAi ? 1 : 0, askCap: within(d.askCap, 5000), reviews: d.reviews ? 1 : 0, loyalty: d.loyalty >= 2 ? within(d.loyalty, 20) : 0,
   status: d.status, queue: d.queue ? 1 : 0, area: d.area.trim().slice(0, 40), website: d.website.trim().slice(0, 200), updatedAt: Date.now(),
   ...(d.geo ? { lat: d.geo[0], lng: d.geo[1] } : { lat: deleteField(), lng: deleteField() }),
 }, { merge: true });
@@ -635,7 +636,7 @@ export async function createShop(id: string, d: Pick<ShopDetails, 'name' | 'area
   const now = Date.now();
   await setDoc(ref, {
     name: d.name.trim().slice(0, 40), area: d.area.trim().slice(0, 40), place: d.place.trim().slice(0, 160), phone: d.phone.trim().slice(0, 24), hours: d.hours.trim().slice(0, 200),
-    directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1, createdAt: now, updatedAt: now, ...(biz ? { biz } : {}),
+    directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, askAi: 0, askCap: 0, reviews: 0, loyalty: 0, status: 'setup', queue: 1, createdAt: now, updatedAt: now, ...(biz ? { biz } : {}),
   });
 }
 // A shop's own price list (and its special dates and notice). The shop owner, co-admins and
@@ -657,20 +658,52 @@ export async function memberUsed(shop: string, uid: string): Promise<boolean> {
   return (await getDoc(doc(fb().db, 'boards', shop, 'members', uid))).exists();
 }
 
-// ---------- haircut try-on ----------
-// The photo goes to ChairQueue's server function, which asks the picture service for the one
-// haircut named by `top`, `sides` and `beard` and sends the result straight back. Nothing is stored on the way.
-const monthNow = () => new Date().toISOString().slice(0, 7);
-export type TryOnResult = { image: string; used: number; free: number };
-// With `view: 'turn'`, `image` is a finished front picture and the answer is the same look from
-// the side and from behind (one picture, two panels). It counts as one preview.
-export async function tryOn(input: { shop: string; image: string; top?: string; sides?: string; beard?: string; view?: 'turn' }): Promise<TryOnResult> {
+// Calls one of ChairQueue's own server functions as the signed-in person.
+async function callServer<T>(name: string, input: Record<string, unknown>, timeout: number): Promise<T> {
   fb();
   const { getFunctions, connectFunctionsEmulator, httpsCallable } = await import('firebase/functions');
   const fns = getFunctions(getApps()[0], 'europe-west2');
   if (useEmulator()) connectFunctionsEmulator(fns, '127.0.0.1', emulatorPorts().fn);
-  const call = httpsCallable<Record<string, unknown>, TryOnResult>(fns, 'tryOn', { timeout: 130_000 });
-  return (await call({ ...input, consent: true })).data;
+  return (await httpsCallable<Record<string, unknown>, T>(fns, name, { timeout })(input)).data;
+}
+
+// ---------- Ask AI and Google reviews ----------
+// For the super admin and, where the super admin switched them on, the shop owner. The server
+// checks both again each time. Nothing asked or answered is stored.
+export type Said = { who: 'me' | 'ai'; text: string };
+export type Answer = { text: string; names: string[]; used: number; cap: number };
+export const askAi = (shop: string, talk: Said[], names: string[]) => callServer<Answer>('askAi', { shop, talk, names }, 180_000);
+export type GooglePlace = { id: string; name: string; address: string };
+export type Review = { id: string; stars: number; name: string; text: string; at: string; reply: { text: string; at: string; state: string } | null };
+type ReviewCalls = {
+  status: { connected: boolean; profile: { name: string } | null; drafts: boolean };
+  start: { url: string };
+  finish: { shop: string; profiles: GooglePlace[]; profile: { name: string } | null };
+  profiles: { profiles: GooglePlace[] };
+  choose: { profile: { name: string } };
+  list: { average: number; total: number; next: string; reviews: Review[] };
+  draft: { text: string; used: number; cap: number };
+  post: { reply: NonNullable<Review['reply']> };
+  disconnect: { connected: false };
+};
+export const googleReviews = <A extends keyof ReviewCalls>(action: A, input: Record<string, unknown>) => callServer<ReviewCalls[A]>('googleReviews', { ...input, action }, 150_000);
+// Why it did not work: the server's own reason, or 'away' when the server function did not answer
+// at all (SNA Tech has not set it up yet, or there is no connection).
+export const serverReason = (e: unknown): string => String((e as { details?: { reason?: string } }).details?.reason ?? 'away');
+// How many questions a shop has asked this month, and what they cost in dollars (super admin only).
+export async function askUsed(shop: string): Promise<{ n: number; dollars: number }> {
+  const s = await getDoc(doc(fb().db, 'aiShops', shop, 'months', monthNow()));
+  return { n: Number(s.data()?.n ?? 0) || 0, dollars: (Number(s.data()?.cost ?? 0) || 0) / 1e6 };
+}
+
+// ---------- haircut try-on ----------
+// The photo goes to ChairQueue's server function, which asks the picture service for the one
+// haircut named by `top`, `sides` and `beard` and sends the result straight back. Nothing is stored on the way.
+export type TryOnResult = { image: string; used: number; free: number };
+// With `view: 'turn'`, `image` is a finished front picture and the answer is the same look from
+// the side and from behind (one picture, two panels). It counts as one preview.
+export async function tryOn(input: { shop: string; image: string; top?: string; sides?: string; beard?: string; view?: 'turn' }): Promise<TryOnResult> {
+  return callServer<TryOnResult>('tryOn', { ...input, consent: true }, 130_000);
 }
 // Why a try-on did not work: 'member' (no free previews left), 'shop' (the shop's monthly limit),
 // 'off', 'details', 'photo', 'signin', or 'busy' for anything else.

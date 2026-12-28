@@ -1,0 +1,225 @@
+---
+// Google reviews: the shop owner (where the super admin has switched it on) connects the shop's
+// Google Business Profile, reads its reviews and answers them. functions/reviews.js talks to
+// Google. Reviews are fetched each time and kept on this page only. Google also sends the person
+// back to this page after they allow the connection.
+import '../../styles/ui.css';
+import '../../styles/ai.css';
+import Base from '../../layouts/Base.astro';
+---
+<Base noindex current="reviews" need="owner" title="Google reviews · ChairQueue" description="Read and answer your shop’s Google reviews." themeColor="#f5f4f0">
+  <main id="main" class="ui rp ai" data-reviews>
+    <div class="rp__body">
+      <h1>Google reviews</h1>
+      <section class="u-acct" data-account aria-label="Your account"></section>
+
+      <div data-body hidden>
+        <label class="ai__shop" data-shop-row>Shop <select class="u-input" data-shop-pick></select></label>
+        <p class="u-status" data-status role="status" aria-live="polite"></p>
+
+        <section class="rp__card" data-connect hidden>
+          <h2>Connect the shop’s Google profile</h2>
+          <p class="u-hint">Sign in with the Google account that owns or manages the shop’s Google Business Profile, and allow ChairQueue to manage it. ChairQueue then shows its reviews here and posts a reply only when you press Post. It changes nothing else on the profile, and you can disconnect at any time.</p>
+          <p class="ai__acts" style="margin-top:.9rem"><button type="button" class="u-btn u-btn--primary" data-go>Connect with Google</button></p>
+        </section>
+
+        <section class="rp__card" data-choose hidden>
+          <h2>Which profile is this shop?</h2>
+          <div class="ai__places" data-places></div>
+        </section>
+
+        <section class="rp__card" data-top hidden>
+          <div class="ai__sum">
+            <span><b data-profile></b><br /><span class="u-hint" data-score></span></span>
+            <label class="ai__shop">Show <select class="u-input" data-filter><option value="all">All reviews</option><option value="open">Not answered yet</option></select></label>
+            <button type="button" class="u-link" data-disconnect>Disconnect</button>
+          </div>
+        </section>
+        <div class="ai__reviews" data-list></div>
+        <p class="ai__acts"><button type="button" class="u-btn" data-more hidden>Show older reviews</button></p>
+        <p class="u-hint" data-foot hidden>Reviews and replies come straight from Google each time. ChairQueue keeps no copy. A posted reply is public on Google under the shop’s name.</p>
+      </div>
+    </div>
+  </main>
+</Base>
+
+<script>
+  import { APP } from '../../lib/app';
+  import * as cloud from '../../lib/cloud';
+  import { openTool, setShop } from '../../lib/shop-tool';
+  import { esc } from '../../lib/store';
+
+  const root = document.querySelector<HTMLElement>('[data-reviews]')!;
+  const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+  const list = $('[data-list]'), more = $<HTMLButtonElement>('[data-more]'), filter = $<HTMLSelectElement>('[data-filter]');
+  let shop = '', reviews: cloud.Review[] = [], next = '', drafts = false, turn = 0;
+  const say = (t: string) => { $('[data-status]').textContent = t; };
+  const show = (...on: string[]) => { for (const k of ['connect', 'choose', 'top', 'foot']) $(`[data-${k}]`).hidden = !on.includes(k); if (!on.includes('top')) { list.replaceChildren(); more.hidden = true; } };
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric' });
+  const when = (iso: string) => { const t = Date.parse(iso); return Number.isFinite(t) ? day.format(t) : ''; };
+  const WHY: Record<string, string> = {
+    off: 'Google reviews are not switched on for this shop.',
+    google: 'Google refused this. Either this Google account does not manage the profile, or Google has not finished approving ChairQueue. Try again later, or ask SNA Tech.',
+    reconnect: 'Google needs you to connect the shop’s profile again.',
+    state: 'The connection took too long or was started by someone else. Press Connect with Google again.',
+    scope: 'Google was not given permission to manage the profile. Connect again and leave the box ticked.',
+    long: 'That reply is too long for Google. Shorten it and post again.',
+    empty: 'Write a reply first.',
+    gone: 'Google no longer has that review.',
+    cap: 'You have used all of this month’s Ask AI questions. You can still write the reply yourself.',
+    refused: 'It could not draft a reply to this one. You can write it yourself.',
+    signin: 'Sign in again.',
+    busy: 'That did not work. Try again in a moment.',
+    away: 'Google reviews did not answer. Check the internet connection. If that is fine, SNA Tech may not have finished setting this up.',
+  };
+  const why = (e: unknown) => WHY[cloud.serverReason(e)] ?? WHY.busy;
+
+  // ---------- coming back from Google ----------
+  // The one-time code is taken out of the address at once, so it is never bookmarked or shared.
+  const q = new URLSearchParams(location.search);
+  let back = q.get('state') ? { code: q.get('code') ?? '', state: q.get('state')!, denied: q.has('error') } : null;
+  if (back) {
+    for (const k of ['code', 'state', 'scope', 'error', 'authuser', 'prompt', 'iss', 'hd']) q.delete(k);
+    history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}`);
+  }
+
+  // ---------- drawing ----------
+  const card = (r: cloud.Review) => {
+    const pending = r.reply?.state === 'PENDING' ? ' (Google is checking it)' : r.reply?.state === 'REJECTED' ? ' (Google did not publish it: change it and post again)' : '';
+    return `<article class="rp__card ai__review" data-review="${esc(r.id)}">
+      <header><span class="ai__stars" role="img" aria-label="${r.stars} out of 5 stars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</span><b>${esc(r.name || 'A Google user')}</b><span class="u-hint">${esc(when(r.at))}</span></header>
+      <p>${r.text ? esc(r.text) : '<span class="u-hint">No words, only stars.</span>'}</p>
+      ${r.reply ? `<div class="ai__reply"><small>Your reply${esc(pending)}</small><p>${esc(r.reply.text)}</p></div>` : ''}
+      <p class="ai__acts"><button type="button" class="u-btn u-btn--sm" data-write>${r.reply ? 'Change the reply' : 'Reply'}</button></p>
+    </article>`;
+  };
+  const draw = () => {
+    const some = reviews.filter((r) => filter.value === 'all' || !r.reply);
+    list.innerHTML = some.map(card).join('');
+    if (!some.length) list.innerHTML = `<p class="u-empty">${reviews.length ? `Every review ${next ? 'loaded so far ' : ''}has an answer.` : 'No reviews yet.'}</p>`;
+    more.hidden = !next;
+  };
+  const cardOf = (r: cloud.Review) => [...list.querySelectorAll<HTMLElement>('[data-review]')].find((x) => x.dataset.review === r.id);
+  // One card alone, so a reply being written on another card is not lost.
+  const redraw = (r: cloud.Review) => { const el = cardOf(r); if (el) el.outerHTML = card(r); };
+  const writer = (r: cloud.Review) => {
+    const acts = cardOf(r)?.querySelector('[data-write]')?.parentElement;
+    if (!acts) return;
+    const form = document.createElement('form');
+    form.className = 'ai__write';
+    form.dataset.reply = r.id;
+    form.innerHTML = `<label class="u-field">Your reply (public on Google) <textarea class="u-input" name="text" rows="4" maxlength="4000">${esc(r.reply?.text ?? '')}</textarea></label>
+      <div class="ai__acts"><button type="submit" class="u-btn u-btn--primary">Post to Google</button>${drafts ? '<button type="button" class="u-btn" data-draft>Draft with Ask AI</button>' : ''}<button type="button" class="u-btn" data-cancel>Cancel</button></div>
+      ${drafts ? '<p class="u-hint">A draft sends the stars and the words of the review, without the reviewer’s name, to Anthropic. Read it and change what you like: nothing is posted until you press Post.</p>' : ''}
+      <p class="u-msg" data-msg role="alert" hidden></p>`;
+    acts.replaceWith(form);
+    form.querySelector('textarea')!.focus();
+  };
+
+  // ---------- loading ----------
+  const load = async (page = '') => {
+    const mine = turn;
+    more.disabled = true;
+    if (!page) say('Loading the reviews…');
+    try {
+      const r = await cloud.googleReviews('list', { shop, page });
+      if (mine !== turn) return;
+      reviews = page ? [...reviews, ...r.reviews] : r.reviews;
+      next = r.next;
+      $('[data-score]').textContent = r.total ? `${r.average.toFixed(1)} out of 5 from ${r.total} ${r.total === 1 ? 'review' : 'reviews'}` : 'No reviews yet';
+      show('top', 'foot');
+      draw();
+      say('');
+    } catch (e) { if (mine === turn) failed(e); }
+    more.disabled = false;
+  };
+  const failed = (e: unknown) => {
+    if (['reconnect', 'state', 'scope', 'connect'].includes(cloud.serverReason(e))) show('connect');
+    say(why(e));
+  };
+  const choosing = (profiles: cloud.GooglePlace[]) => {
+    show('choose');
+    $('[data-places]').innerHTML = profiles.length
+      ? profiles.map((p) => `<button type="button" data-profile-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(p.address)}</small></button>`).join('')
+      : '<p>This Google account does not manage any Business Profile. Connect with the account that does, or ask its owner to add this one as a manager.</p><p class="ai__acts"><button type="button" class="u-btn" data-go>Connect with another account</button></p>';
+    say('');
+  };
+  const begin = async (to: string) => {
+    shop = to;
+    const mine = ++turn;
+    show();
+    say('Checking…');
+    try {
+      if (back) {
+        const b = back;
+        back = null;
+        if (b.denied || !b.code) { show('connect'); say('Google was not connected. You can try again.'); return; }
+        const r = await cloud.googleReviews('finish', b);
+        if (mine !== turn) return;
+        shop = r.shop;
+        setShop(root, shop);
+        if (!r.profile) { drafts = (await cloud.googleReviews('status', { shop })).drafts; choosing(r.profiles); return; }
+      }
+      const s = await cloud.googleReviews('status', { shop });
+      if (mine !== turn) return;
+      drafts = s.drafts;
+      if (!s.connected) { show('connect'); say(''); return; }
+      if (!s.profile) { const { profiles } = await cloud.googleReviews('profiles', { shop }); if (mine === turn) choosing(profiles); return; }
+      $('[data-profile]').textContent = s.profile.name;
+      await load();
+    } catch (e) { if (mine === turn) failed(e); }
+  };
+
+  // ---------- pressing things ----------
+  root.addEventListener('click', async (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+    if (!t) return;
+    const id = t.closest<HTMLElement>('[data-review]')?.dataset.review;
+    const r = reviews.find((x) => x.id === id);
+    if (t.hasAttribute('data-go')) {
+      if (APP) { say('Connect once on the website: open chairqueue.com, sign in and choose Reviews. The reviews then show here too.'); return; }
+      t.disabled = true;
+      try { location.href = (await cloud.googleReviews('start', { shop })).url; } catch (err) { say(why(err)); }
+      t.disabled = false;
+    } else if (t.dataset.profileId) {
+      t.disabled = true;
+      try { await cloud.googleReviews('choose', { shop, profile: t.dataset.profileId }); await begin(shop); } catch (err) { t.disabled = false; failed(err); }
+    } else if (t.hasAttribute('data-disconnect')) {
+      if (!confirm('Disconnect the shop’s Google profile? Its reviews stop showing here. Nothing changes on Google.')) return;
+      t.disabled = true;
+      try { await cloud.googleReviews('disconnect', { shop }); await begin(shop); say('Disconnected.'); } catch (err) { say(why(err)); }
+      t.disabled = false;
+    } else if (t.hasAttribute('data-more')) load(next);
+    else if (r && t.hasAttribute('data-write')) writer(r);
+    else if (r && t.hasAttribute('data-cancel')) redraw(r);
+    else if (r && t.hasAttribute('data-draft')) {
+      const form = t.closest('form')!, box = form.querySelector('textarea')!, msg = form.querySelector<HTMLElement>('[data-msg]')!;
+      if (box.value.trim() && !confirm('Replace what is written with a draft?')) return;
+      const label = t.textContent;
+      t.disabled = true;
+      t.textContent = 'Drafting…';
+      msg.hidden = true;
+      try { box.value = (await cloud.googleReviews('draft', { shop, stars: r.stars, text: r.text, name: r.name })).text; }
+      catch (err) { msg.textContent = why(err); msg.hidden = false; }
+      t.disabled = false;
+      t.textContent = label;
+    }
+  });
+  root.addEventListener('submit', async (e) => {
+    const form = (e.target as HTMLElement).closest<HTMLFormElement>('[data-reply]');
+    const r = reviews.find((x) => x.id === form?.dataset.reply);
+    if (!form || !r) return;
+    e.preventDefault();
+    const mine = turn, post = form.querySelector<HTMLButtonElement>('[type=submit]')!, msg = form.querySelector<HTMLElement>('[data-msg]')!;
+    post.disabled = true;
+    msg.hidden = true;
+    try {
+      r.reply = (await cloud.googleReviews('post', { shop, review: r.id, text: form.querySelector('textarea')!.value })).reply;
+      if (mine === turn) { redraw(r); say('Posted to Google.'); }
+    } catch (err) { msg.textContent = why(err); msg.hidden = false; }
+    post.disabled = false;
+  });
+  filter.addEventListener('change', draw);
+
+  openTool(root, 'reviews', { allShops: false, off: 'SNA Tech can switch on Google reviews for you.', signIn: 'Sign in as the shop owner to see the reviews' }, (p) => begin(p.shop));
+</script>

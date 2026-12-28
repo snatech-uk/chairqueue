@@ -117,6 +117,7 @@ We do our best to keep ChairQueue available at all times, but the internet or a 
 - ChairQueue keeps only each customer's first name, email address and mobile number. It never asks for a date of birth, an address or card details.
 - Customers can see, download, correct or delete their own details in their ChairQueue account at any time. Details unused for two years are removed.
 - We keep the data on Google Cloud servers in London, protect it with sign-in and access rules, and tell you without delay if it is ever exposed.
+- **Ask AI and Google reviews** are optional and off unless we switch them on for your shop. With Ask AI on, your questions, and the takings, queue and price figures needed to answer them, are sent to our AI provider, Anthropic, outside the UK, to write the answer. Barbers' names are replaced first and your customers' account details are never sent. If you connect your Google Business Profile, ChairQueue shows its reviews and posts only the replies you press Post on; you can disconnect it at any time. Ask AI has a monthly limit of questions for your shop.
 - SNA Tech is registered with the Information Commissioner's Office, registration number ZC299623.
 - When this agreement ends, we give you a copy of your data and then delete it from ChairQueue within 30 days, unless the law requires us to keep it.
 

@@ -2,6 +2,7 @@
 // "Try a haircut on my own photo" (below) keeps the picture service's key off the website,
 // checks who is asking, counts each member's free tries and each shop's monthly limit, and
 // stores no photo and no result. Turn alerts to customers' phones are in turn-alerts.js.
+import './settings.js'; // first: the others read their switches as they load
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions/v2';
@@ -14,6 +15,8 @@ const db = getFirestore();
 export { turnAlerts, turnAlertsTick } from './turn-alerts.js';
 export { reviewQueue } from './review.js';
 export { walletApple, walletApplePasses, walletGoogle, walletChanged } from './wallet.js';
+export { askAi } from './ask.js';
+export { googleReviews } from './reviews.js';
 const FAL_KEY = defineSecret('FAL_KEY');
 
 // A shop's id: the super admin adds shops from the Super admin screen (a record in /shops).

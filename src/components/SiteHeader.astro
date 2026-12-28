@@ -100,6 +100,8 @@ const guest = [
     tv: 'M3 5h18v12H3zM8 21h8M12 17v4',
     viewas: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
     super: 'M3 21V9l9-6 9 6v12M9 21v-6h6v6',
+    ask: 'M4 5h16v11H11l-5 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01',
+    reviews: 'M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z',
     prices: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01',
     home: 'M3 11l9-7 9 7M5 10v10h14V10', how: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-4M12 8h.01', help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01',
     account: 'M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z',
@@ -108,7 +110,7 @@ const guest = [
   const curId = () => current === 'desk' && /^#(team|settings)$/.test(location.hash) ? location.hash.slice(1) : current;
   const links = (list: { id: string; href: string; label: string }[]) => list.map((l) => `<a href="${esc(l.href)}"${l.id === curId() ? ' aria-current="page"' : ''}>${ICON[l.id] ? `<svg class="cq-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[l.id]}" /></svg>` : ''}<span>${esc(l.label)}</span></a>`).join('');
   // Staff tools open as an app: a sidebar of their screens on a computer, the bar on a phone.
-  const APP = new Set(['desk', 'barber', 'reports', 'super', 'agreement', 'prices', 'account']);
+  const APP = new Set(['desk', 'barber', 'reports', 'super', 'agreement', 'prices', 'ask', 'reviews', 'account']);
 
   let shown: Access | null = null;
   const paint = (x: Access) => {
@@ -146,6 +148,14 @@ const guest = [
   };
   // Team and Settings on the queue desk are #team / #settings: keep the highlighted screen in step.
   window.addEventListener('hashchange', () => { if (shown) paint(shown); });
+
+  // The super admin has just switched something on or off for the shop: the links follow.
+  document.addEventListener('hb-shops', () => {
+    if (!shown) return;
+    const html = links(navFor(shown)), nav = hd.querySelector('[data-hd-nav]')!;
+    const ids = (h: string) => [...h.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).join();
+    if (ids(html) !== ids(nav.innerHTML)) paint(shown);
+  });
 
   // ---------- the page guard ----------
   const guard = (x: Access) => {

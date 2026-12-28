@@ -76,6 +76,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         <label class="u-field">Haircut try-on at this shop <select class="u-input" name="tryOn"><option value="0">Off</option><option value="1">On</option></select></label>
         <label class="u-field">Haircut try-on: most pictures this shop can make in a month (0 for the usual limit of 100) <input class="u-input" name="tryCap" type="number" min="0" max="5000" step="1" inputmode="numeric" /></label>
         <p class="u-hint">Each member gets 3 free previews in total, across all shops, and is then told more previews are a paid feature. Each picture costs you about $0.08 at the picture service. When the shop reaches its monthly limit, try-on stops there until next month. <span data-try-usage></span></p>
+        <label class="u-field">Ask AI for the shop owner <select class="u-input" name="askAi"><option value="0">Off</option><option value="1">On</option></select></label>
+        <label class="u-field">Ask AI: most questions this shop can ask in a month (0 for the usual limit of 200) <input class="u-input" name="askCap" type="number" min="0" max="5000" step="1" inputmode="numeric" /></label>
+        <p class="u-hint">The shop owner can ask about their takings, queue and prices, and have replies and notices drafted. It can only look things up, never change anything. Barbers and the front desk do not see it. Each question costs you a few cents at the AI service. <span data-ask-usage></span></p>
+        <label class="u-field">Google reviews for the shop owner <select class="u-input" name="reviews"><option value="0">Off</option><option value="1">On</option></select></label>
+        <p class="u-hint">The shop owner connects the shop’s Google Business Profile, then reads and answers its reviews in ChairQueue. With Ask AI on as well, it can draft the reply. Nothing is posted until they press Post.</p>
       </fieldset>
       <fieldset class="u-sshop__set">
         <legend>Shop details customers see</legend>

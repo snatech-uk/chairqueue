@@ -78,6 +78,8 @@ export const staffGroups = (base: string): Group[] => [
       ['Giving your staff their own login', 'On the queue desk, open Barbers, then “Staff logins”. Add a first name and email and choose a barber or the front desk tablet. Tap “Invite” to send them a ready-made message with the sign-in link and this guide. Remove a login there when someone leaves.'],
       ['Takings and reports', 'Open “Takings and reports” from the menu. Switch between day, week and month, and see each barber’s cuts and takings.'],
       ['Your partner agreement', 'Open “Partner agreement” from the menu to read and sign it. You will see a reminder on your screens while one is waiting.'],
+      ['Asking about your shop (Ask AI)', 'If SNA Tech has switched it on for your shop, “Ask AI” is in your menu. Ask in plain words, for example “How did this week compare with last week?”, or paste in a review or an email and ask for a reply. It can look at your takings, queue and prices but cannot change anything. AI can be wrong, so check figures that matter on Takings, and leave out customers’ personal details.'],
+      ['Answering Google reviews', 'If SNA Tech has switched it on, open “Reviews” and connect the Google account that manages the shop’s Business Profile (once, on the website). Your reviews show there. Press Reply, write it yourself or ask for a draft, then press “Post to Google”. Nothing is posted until you do.'],
     ],
   },
   {
@@ -90,6 +92,7 @@ export const staffGroups = (base: string): Group[] => [
       ['Loyalty card and first-visit offer', 'In Super admin, under “Features, offers and details”, set how many paid haircuts earn a free one (0 turns it off) and the member discount.'],
       ['The door poster', 'In Super admin, “Door poster” prints a poster with the shop’s QR code. Customers scan it to join or to say they have arrived.'],
       ['Partner agreements', 'Open “Partner agreement” from the menu to write and send one, and to countersign it once the shop owner has signed.'],
+      ['Switching on Ask AI or Google reviews for a shop', 'Under Shops, open “Features, offers and details” on the shop’s card. Both are off for every shop until you switch them on. For Ask AI you can set the most questions a month (200 if you leave it at 0); the card shows how many were asked and the rough cost. Your own Ask AI covers every shop and never uses up a shop’s questions.'],
     ],
   },
   {

@@ -10,7 +10,7 @@
 //   owner         the shop owner (made by the super admin after the partner agreement)
 //   super         the super admin (SNA Tech): every shop
 import type { Perm, StaffInfo } from './cloud';
-import { bizOf, business, shopName, shopsOfBiz } from './shops';
+import { bizOf, business, knownShopIds, shopInfo, shopName, shopsFor, shopsOfBiz } from './shops';
 
 export type Kind = 'guest' | 'customer' | 'barber' | 'desk' | 'staff' | 'coadmin' | 'owner' | 'super';
 export type Access = {
@@ -61,6 +61,12 @@ export const can = (x: Access, p: Perm) => x.perms.includes(p);
 const placeOf = (x: Access) => (x.all && shopsOfBiz(bizOf(x.shop)).length > 1 ? business(bizOf(x.shop)).name : shopName(x.shop));
 export const roleLine = (x: Access) => x.kind === 'super' ? 'Super admin · every shop' : isStaff(x) ? `${ROLE_LABEL[x.kind]} · ${placeOf(x)}` : ROLE_LABEL[x.kind];
 
+// Ask AI and Google reviews: the shops where the super admin has switched the feature on and this
+// person may use it. The shop owner has them at their own shops; no other staff login does.
+export type Extra = 'askAi' | 'reviews';
+export const shopsWith = (x: Access, f: Extra): string[] =>
+  (x.kind === 'super' ? knownShopIds() : x.kind === 'owner' ? shopsFor({ shop: x.shop, role: 'admin' }) : []).filter((id) => shopInfo(id)[f] === 1 && shopInfo(id).status !== 'paused');
+
 export type Link = { id: string; href: string; label: string };
 // The main navigation for this person, in the order they use it.
 export function navFor(x: Access): Link[] {
@@ -71,6 +77,9 @@ export function navFor(x: Access): Link[] {
     { id: 'reports', href: url('/admin/reports/'), label: 'Takings' },
     { id: 'agreement', href: url('/agreement/'), label: 'Agreements' },
     { id: 'prices', href: url('/admin/'), label: 'Prices' },
+    // The super admin always has Ask AI, about every shop; reviews once a shop has them.
+    { id: 'ask', href: url('/admin/ask/'), label: 'Ask AI' },
+    ...(shopsWith(x, 'reviews').length ? [{ id: 'reviews', href: url('/admin/reviews/'), label: 'Reviews' }] : []),
     { id: 'viewas', href: `${url('/super/')}#view-as`, label: 'View as' },
   ];
   if (isStaff(x)) {
@@ -81,6 +90,8 @@ export function navFor(x: Access): Link[] {
     if (can(x, 'settings')) out.push({ id: 'settings', href: `${withShop('/admin/live/')}#settings`, label: 'Settings' });
     if (can(x, 'prices')) out.push({ id: 'prices', href: withShop('/admin/'), label: 'Prices' });
     if (can(x, 'reports')) out.push({ id: 'reports', href: withShop('/admin/reports/'), label: 'Takings' });
+    if (shopsWith(x, 'askAi').length) out.push({ id: 'ask', href: withShop('/admin/ask/'), label: 'Ask AI' });
+    if (shopsWith(x, 'reviews').length) out.push({ id: 'reviews', href: withShop('/admin/reviews/'), label: 'Reviews' });
     if (x.kind === 'owner') out.push({ id: 'agreement', href: url('/agreement/'), label: 'Agreement' });
     out.push({ id: 'tv', href: url(`/board/${encodeURIComponent(x.shop)}/`), label: 'Shop TV' });
     return out;
@@ -97,7 +108,7 @@ export function homeOf(x: Access): Link {
   if (x.kind === 'guest') return { id: 'signin', href: url('/signin/'), label: 'Sign in' };
   if (x.kind === 'customer') return { id: 'account', href: url('/account/'), label: 'My account' };
   if (x.kind === 'super') return { id: 'super', href: url('/super/'), label: 'Super admin' };
-  const n = navFor(x).filter((l) => l.id !== 'tv' && l.id !== 'agreement' && l.id !== 'settings' && l.id !== 'team' && l.id !== 'prices');
+  const n = navFor(x).filter((l) => l.id !== 'tv' && l.id !== 'agreement' && l.id !== 'settings' && l.id !== 'team' && l.id !== 'prices' && l.id !== 'ask' && l.id !== 'reviews');
   return n[0] ?? { id: 'account', href: url('/account/'), label: 'My account' };
 }
 

@@ -27,6 +27,7 @@
     "test:break": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"node scripts/test-break.mjs .check\"",
     "coverage": "c8 --reporter=text --include='src/lib/board.ts' --include='src/lib/sales.ts' sh -c \"node scripts/test-board.mjs > /dev/null && node scripts/test-sales.mjs > /dev/null\"",
     "test:tryon": "firebase emulators:exec --only auth,firestore,functions --project hampton-barbers \"node scripts/test-tryon.mjs\"",
+    "test:ask": "node scripts/functions-lib.mjs && node scripts/run-ask.mjs",
     "test:account": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"node scripts/test-account.mjs\"",
     "test:onboarding": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-onboarding.mjs\"",
     "test:perms": "firebase emulators:exec --only auth,firestore --project hampton-barbers \"node scripts/test-perms.mjs\"",

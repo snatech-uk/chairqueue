@@ -1,0 +1,121 @@
+---
+// Ask AI: the shop owner (where the super admin has switched it on) and the super admin ask about
+// their shop in plain words. The answers come from functions/ask.js. The conversation lives on
+// this page only and is gone when it closes.
+import '../../styles/ui.css';
+import '../../styles/ai.css';
+import Base from '../../layouts/Base.astro';
+---
+<Base noindex current="ask" need="owner" title="Ask AI · ChairQueue" description="Ask about your shop’s takings, queue and prices, or have a reply drafted." themeColor="#f5f4f0">
+  <main id="main" class="ui rp ai" data-ask>
+    <div class="rp__body">
+      <h1>Ask AI</h1>
+      <section class="u-acct" data-account aria-label="Your account"></section>
+
+      <div data-body hidden>
+        <label class="ai__shop" data-shop-row>Shop <select class="u-input" data-shop-pick></select></label>
+
+        <section class="rp__card" data-hello>
+          <h2>What would you like to know?</h2>
+          <p class="u-hint">Ask about your takings, haircuts, queue and prices, or how to do something in ChairQueue. It can also draft a reply to a review or an email: paste it in.</p>
+          <div class="ai__ideas" data-ideas>
+            <button type="button">How did this week compare with last week?</button>
+            <button type="button">Which day and hour are we busiest?</button>
+            <button type="button">What sold most in the last 30 days?</button>
+            <button type="button">Write a notice saying we close early on New Year’s Eve</button>
+            <button type="button">How do I add a new barber?</button>
+          </div>
+        </section>
+
+        <div class="ai__log" data-log role="log" aria-live="polite" aria-label="Conversation"></div>
+
+        <form class="rp__card ai__ask" data-form>
+          <label class="sr" for="ai-q">Your question</label>
+          <textarea class="u-input" id="ai-q" name="q" rows="2" maxlength="4000" placeholder="Ask about your shop"></textarea>
+          <div class="ai__acts">
+            <button type="submit" class="u-btn u-btn--primary">Ask</button>
+            <button type="button" class="u-btn" data-new hidden>New conversation</button>
+            <span class="u-hint" data-used></span>
+          </div>
+          <p class="u-msg" data-msg role="alert" hidden></p>
+        </form>
+        <p class="u-hint">AI can be wrong, so check figures that matter on Takings. It can only look things up, never change anything. Please leave out customers’ names, phone numbers and other personal details. Your question and the shop’s figures it needs go to Anthropic, the company that makes the AI, outside the UK. Barbers’ names are hidden, customers’ details are never sent, and ChairQueue keeps no copy of the conversation.</p>
+      </div>
+    </div>
+  </main>
+</Base>
+
+<script>
+  import * as cloud from '../../lib/cloud';
+  import { renderMarkdown } from '../../lib/markdown';
+  import { openTool } from '../../lib/shop-tool';
+
+  const root = document.querySelector<HTMLElement>('[data-ask]')!;
+  const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+  const log = $('[data-log]'), form = $<HTMLFormElement>('[data-form]'), box = $<HTMLTextAreaElement>('#ai-q');
+  const send = form.querySelector<HTMLButtonElement>('[type=submit]')!, fresh = $<HTMLButtonElement>('[data-new]');
+  let shop = '', talk: cloud.Said[] = [], names: string[] = [], busy = false, turn = 0;
+
+  const say = (text: string) => { const m = $('[data-msg]'); m.textContent = text; m.hidden = !text; };
+  const WHY: Record<string, string> = {
+    cap: 'You have used all of this month’s questions. They start again on the 1st. SNA Tech can raise the limit.',
+    off: 'Ask AI is not switched on for this shop. SNA Tech can switch it on.',
+    long: 'That is too long. Shorten it and ask again.',
+    signin: 'Sign in again, then ask.',
+    busy: 'No answer came back. Your question was not counted. Try again in a moment.',
+    away: 'Ask AI did not answer. Check the internet connection. If that is fine, SNA Tech may not have finished setting it up.',
+  };
+  const add = (cls: string) => { const el = document.createElement('div'); el.className = cls; log.append(el); return el; };
+  const restart = () => {
+    turn++; talk = []; names = []; busy = false; send.disabled = false; log.replaceChildren(); fresh.hidden = true; $('[data-hello]').hidden = false; $('[data-used]').textContent = ''; say('');
+  };
+
+  const ask = async (q: string) => {
+    if (busy || !q.trim()) return;
+    const mine = turn;
+    busy = true;
+    send.disabled = true;
+    say('');
+    $('[data-hello]').hidden = true;
+    const asked = add('ai__me');
+    asked.textContent = q.trim();
+    const answer = add('ai__ai');
+    answer.innerHTML = '<p class="ai__wait">Looking into it</p>';
+    box.value = '';
+    answer.scrollIntoView({ block: 'nearest' });
+    try {
+      const said: cloud.Said[] = [...talk, { who: 'me', text: q.trim() }];
+      const r = await cloud.askAi(shop, said.slice(-12), names);
+      if (mine !== turn) return;
+      talk = [...said, { who: 'ai', text: r.text }];
+      names = r.names;
+      const text = document.createElement('div');
+      text.innerHTML = renderMarkdown(r.text);
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'u-btn u-btn--sm';
+      copy.textContent = 'Copy';
+      copy.addEventListener('click', () => navigator.clipboard.writeText(r.text.replace(/\*\*(.+?)\*\*/g, '$1')).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Could not copy'; }));
+      answer.replaceChildren(text, copy);
+      asked.scrollIntoView({ block: 'start' });
+      $('[data-used]').textContent = `${r.used} of ${r.cap} questions used this month`;
+      fresh.hidden = false;
+    } catch (e) {
+      if (mine !== turn) return;
+      asked.remove();
+      answer.remove();
+      if (!talk.length) $('[data-hello]').hidden = false;
+      box.value = q; // nothing typed is lost
+      say(WHY[cloud.serverReason(e)] ?? WHY.busy);
+    }
+    busy = false;
+    send.disabled = false;
+  };
+  form.addEventListener('submit', (e) => { e.preventDefault(); ask(box.value); });
+  // Enter asks, Shift and Enter starts a new line; on a phone's keyboard Enter is always a new line.
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover)').matches) { e.preventDefault(); ask(box.value); } });
+  $('[data-ideas]').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) ask(b.textContent!); });
+  fresh.addEventListener('click', () => { restart(); box.focus(); });
+
+  openTool(root, 'askAi', { allShops: true, off: 'SNA Tech can switch on Ask AI for you.', signIn: 'Sign in as the shop owner to use Ask AI' }, (p) => { shop = p.shop; restart(); });
+</script>
