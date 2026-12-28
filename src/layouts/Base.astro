@@ -99,7 +99,7 @@ const jsonLd = {
       if (APP) import('../lib/app-shell').then((m) => m.startAppShell()); else startApp();
     </script>
     <script>
-      import { renderMenu, STORE_KEY, fetchLive } from '../lib/menu';
+      import { renderMenu, STORE_KEY, fetchShopMenu } from '../lib/menu';
 
       import { parseVisit, renderVisit, VISIT_DRAFT_KEY } from '../lib/visit';
 
@@ -133,8 +133,7 @@ const jsonLd = {
         }
 
         renderVisit(settings);
-        fetchLive().then((live) => {
-          if (!live) return;
+        fetchShopMenu('hampton-vale').then((live) => {
           if (!menuDraft) showMenu(live.menu);
           if (!visitDraft) {
             settings = live.visit;

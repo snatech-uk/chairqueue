@@ -204,7 +204,8 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   import { agoText, arrive, boardView, clockText, join, leave, londonDay, ord, placeOf, runLate, GRACE_MIN, MAX_LINE, QueueError, type Board, type BoardView } from '../../lib/board';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { knownShopIds, shopInfo, shopName } from '../../lib/shops';
-  import { TICKET_KEY, actLocal, esc, fetchBoards, metresBetween, newId, onDeviceChange, pickBoard, read, setLocalName, write, type Mine } from '../../lib/store';
+  import { TICKET_KEY, actLocal, esc, metresBetween, newId, onDeviceChange, pickBoard, read, setLocalName, write, type Mine } from '../../lib/store';
+  import { fetchBoards } from '../../lib/boards';
   import { APP } from '../../lib/app';
   import { liveMoved, liveState, type LiveState } from '../../lib/alerts';
   import { wantFor } from '../../lib/tryon';
@@ -800,7 +801,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   // ---- keeping up to date ----
   render();
   const refresh = async () => {
-    const got = await fetchBoards();
+    const got = await fetchBoards([shop]);
     if (got) for (const [k, b] of Object.entries(got)) if (!cloud[k] || b.updatedAt >= cloud[k].updatedAt) cloud = { ...cloud, [k]: b };
     loaded = true;
     adopt();

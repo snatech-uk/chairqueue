@@ -9,10 +9,10 @@
 //   Google: WALLET_GOOGLE=1, GOOGLE_WALLET_ISSUER, and the secret GOOGLE_WALLET
 //           (the service account's key file, as it is)
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
-import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions/v2';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
+import { bizOf, CORS, main, ownerDb } from './databases.js';
 import { createHash, createSign, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import http2 from 'node:http2';
@@ -25,9 +25,6 @@ const TEAM = process.env.APPLE_TEAM_ID ?? '';
 const ISSUER = process.env.GOOGLE_WALLET_ISSUER ?? '';
 const APPLE_WALLET = APPLE ? defineSecret('APPLE_WALLET') : null;
 const GOOGLE_WALLET = GOOGLE ? defineSecret('GOOGLE_WALLET') : null;
-const CORS = ['capacitor://localhost', 'https://localhost', 'https://chairqueue.com'];
-let store = null;
-const db = () => (store ??= getFirestore());
 
 // The same card always has the same number, which gives away neither the shop nor the customer.
 export const cardId = (shop, uid) => createHash('sha256').update(`cq-card|${shop}|${uid}`).digest('hex').slice(0, 32);
@@ -38,7 +35,9 @@ export function cardText(name, stamps, need) {
   return { shop: name, stamps: `${n} of ${need}`, next: !need ? 'This card has ended' : n >= need ? 'Your next haircut is free' : `${need - n} more until a free haircut` };
 }
 async function theCard(shop, uid) {
-  const [c, s] = await Promise.all([db().doc(`boards/${shop}/loyalty/${uid}`).get(), db().doc(`shops/${shop}`).get()]);
+  const biz = await bizOf(shop);
+  if (!biz) return null;
+  const [c, s] = await Promise.all([ownerDb(biz).doc(`boards/${shop}/loyalty/${uid}`).get(), main().doc(`shops/${shop}`).get()]);
   if (!c.exists) return null;
   return cardText(String(s.get('name') ?? 'Barber shop').slice(0, 40), whole(c.get('stamps')), whole(s.get('loyalty')));
 }
@@ -73,7 +72,7 @@ async function makePass(id, token, card) {
 }
 export const walletApple = !APPLE ? undefined : onCall({ region: REGION, secrets: [APPLE_WALLET], cors: CORS, maxInstances: 5 }, async (request) => {
   const { shop, uid, card } = await asked(request);
-  const id = cardId(shop, uid), ref = db().doc(`walletPasses/${id}`);
+  const id = cardId(shop, uid), ref = main().doc(`walletPasses/${id}`);
   const token = (await ref.get()).get('token') ?? randomBytes(24).toString('hex');
   await ref.set({ shop, uid, token, at: Date.now() }, { merge: true });
   return { pass: (await makePass(id, token, card)).toString('base64') };
@@ -90,7 +89,7 @@ export const walletApplePasses = !APPLE ? undefined : onRequest({ region: REGION
     if (!at[5]) {
       if (req.method !== 'GET') return void res.sendStatus(405);
       const since = Number(req.query.passesUpdatedSince ?? 0) || 0;
-      const held = (await db().collection('walletPasses').where('devices', 'array-contains', device).get()).docs.filter((d) => whole(d.get('changed')) > since);
+      const held = (await main().collection('walletPasses').where('devices', 'array-contains', device).get()).docs.filter((d) => whole(d.get('changed')) > since);
       if (!held.length) return void res.sendStatus(204);
       return void res.json({ serialNumbers: held.map((d) => d.id), lastUpdated: String(Math.max(...held.map((d) => whole(d.get('changed'))))) });
     }
@@ -116,7 +115,7 @@ export const walletApplePasses = !APPLE ? undefined : onRequest({ region: REGION
 });
 async function passFor(req, id) {
   if (!/^[0-9a-f]{32}$/.test(id)) return null;
-  const d = await db().doc(`walletPasses/${id}`).get();
+  const d = await main().doc(`walletPasses/${id}`).get();
   return d.exists && same(req.get('authorization') ?? '', `ApplePass ${d.get('token')}`) ? d : null;
 }
 // Tells each iPhone holding the card that there is a new copy to collect.
@@ -155,7 +154,7 @@ export const googleClass = (issuer) => ({ id: `${issuer}.chairqueue-loyalty`, is
 export const walletGoogle = !GOOGLE ? undefined : onCall({ region: REGION, secrets: [GOOGLE_WALLET], cors: CORS, maxInstances: 5 }, async (request) => {
   const { shop, uid, card } = await asked(request);
   const id = cardId(shop, uid), key = googlePapers();
-  await db().doc(`walletPasses/${id}`).set({ shop, uid, google: true, at: Date.now() }, { merge: true });
+  await main().doc(`walletPasses/${id}`).set({ shop, uid, google: true, at: Date.now() }, { merge: true });
   const jwt = signJwt({ iss: key.client_email, aud: 'google', typ: 'savetowallet', iat: Math.floor(Date.now() / 1000), payload: { loyaltyClasses: [googleClass(ISSUER)], loyaltyObjects: [googleCard(ISSUER, id, card)] } }, key.private_key);
   return { link: `https://pay.google.com/gp/v/save/${jwt}` };
 });
@@ -168,21 +167,19 @@ async function updateGoogle(id, patch) {
 }
 
 // A stamp was added, or the customer left the card: every phone holding a copy is brought up to date.
-export const walletChanged = !APPLE && !GOOGLE ? undefined : onDocumentWritten(
-  { document: 'boards/{shop}/loyalty/{uid}', region: REGION, secrets: [APPLE_WALLET, GOOGLE_WALLET].filter(Boolean), maxInstances: 5, retry: false },
-  async (event) => {
-    const { shop, uid } = event.params, id = cardId(shop, uid);
-    const ref = db().doc(`walletPasses/${id}`), pass = await ref.get();
-    if (!pass.exists) return;
-    const gone = !event.data?.after?.exists;
-    if (!gone && event.data.before?.get('stamps') === event.data.after.get('stamps')) return;
-    if (GOOGLE && pass.get('google')) await updateGoogle(id, gone ? { state: 'INACTIVE' } : googleCard(ISSUER, id, await theCard(shop, uid))).catch((e) => logger.warn('google wallet not updated', { why: String(e.message).slice(0, 120) }));
-    if (APPLE) {
-      await ref.update({ changed: Date.now() });
-      const tokens = Object.values(pass.get('push') ?? {});
-      if (tokens.length) await nudge(tokens);
-    }
-    // They left the card or deleted their account: forget whose it was.
-    if (gone) await ref.delete();
-  },
-);
+export const WALLET_SECRETS = [APPLE_WALLET, GOOGLE_WALLET].filter(Boolean);
+export async function walletMoved(shop, uid) {
+  if (!APPLE && !GOOGLE) return;
+  const id = cardId(shop, uid), ref = main().doc(`walletPasses/${id}`), pass = await ref.get();
+  if (!pass.exists) return;
+  const card = await theCard(shop, uid), gone = !card;
+  if (!gone && pass.get('shown') === card.stamps) return;
+  if (GOOGLE && pass.get('google')) await updateGoogle(id, gone ? { state: 'INACTIVE' } : googleCard(ISSUER, id, card)).catch((e) => logger.warn('google wallet not updated', { why: String(e.message).slice(0, 120) }));
+  await ref.update({ changed: Date.now(), shown: card?.stamps ?? '' });
+  if (APPLE) {
+    const tokens = Object.values(pass.get('push') ?? {});
+    if (tokens.length) await nudge(tokens);
+  }
+  // They left the card or deleted their account: forget whose it was.
+  if (gone) await ref.delete();
+}

@@ -72,7 +72,8 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
   import { giveFile } from '../../lib/app';
   import { barberLabel, londonDay, type Board } from '../../lib/board';
   import { dayLabel, exampleSales, money, pctFor, period, setPct, shiftPeriod, summarize, toCsv, type PayRules, type PeriodKind, type Sale } from '../../lib/sales';
-  import { CONNECTED, esc, fetchBoards, localPay, localSales, onDeviceChange, pickBoard, saveLocalPay, saveLocalSale } from '../../lib/store';
+  import { CONNECTED, esc, localPay, localSales, onDeviceChange, pickBoard, saveLocalPay, saveLocalSale } from '../../lib/store';
+  import { fetchBoards } from '../../lib/boards';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { shopName } from '../../lib/shops';
   import * as cloud from '../../lib/cloud';

@@ -2,12 +2,11 @@
   "firestore": {
     "database": "(default)",
     "location": "europe-west2",
-    "rules": "firestore.rules"
+    "rules": "rules/test.rules"
   },
   "auth": {
     "providers": {
-      "emailPassword": true,
-      "anonymous": true
+      "emailPassword": true
     }
   },
   "emulators": {

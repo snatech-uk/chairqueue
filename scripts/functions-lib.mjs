@@ -11,4 +11,7 @@ for (const name of ['board', 'alerts']) {
   const js = stripTypeScriptTypes(ts, { mode: 'transform' }).replace(/from '\.\/(\w+)\.ts'/g, "from './$1.js'");
   writeFileSync(`functions/queue/${name}.js`, `// Made by scripts/functions-lib.mjs from src/lib/${name}.ts. Do not edit: change the .ts file.\n${js}`);
 }
-console.log('functions/queue: board.js, alerts.js');
+// A new shop owner's database gets its rules from the server (functions/owners.js).
+mkdirSync('functions/rules', { recursive: true });
+writeFileSync('functions/rules/owner.rules', readFileSync('rules/owner.rules', 'utf8'));
+console.log('functions/queue: board.js, alerts.js; functions/rules: owner.rules');

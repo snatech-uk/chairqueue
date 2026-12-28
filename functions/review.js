@@ -2,7 +2,7 @@
 // can look at any hour of any day, so its queue is kept open here with a few made-up walk-ins.
 // It does nothing unless that shop exists, and never touches another shop. No real people are in it.
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { getFirestore } from 'firebase-admin/firestore';
+import { bizOf, ownerDb } from './databases.js';
 import { londonDay } from './queue/board.js';
 
 export const REVIEW_SHOP = 'app-review';
@@ -16,8 +16,8 @@ export function reviewBoard(now) {
   };
 }
 export const reviewQueue = onSchedule({ schedule: 'every 15 minutes', region: 'europe-west2', timeZone: 'Europe/London', maxInstances: 1, retryCount: 0 }, async () => {
-  const db = getFirestore(), now = Date.now();
-  if (!(await db.doc(`shops/${REVIEW_SHOP}`).get()).exists) return;
-  const ref = db.doc(`boards/${REVIEW_SHOP}`);
+  const now = Date.now(), biz = await bizOf(REVIEW_SHOP);
+  if (!biz) return;
+  const ref = ownerDb(biz).doc(`boards/${REVIEW_SHOP}`);
   if ((await ref.get()).get('day') !== londonDay(now)) await ref.set(reviewBoard(now));
 });

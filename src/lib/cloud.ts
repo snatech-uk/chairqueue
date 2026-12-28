@@ -2,11 +2,12 @@
 // is needed: staff pages, the shop TV, and a customer's page once they hold a ticket.
 import { initializeApp, getApps, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, initializeAuth, inMemoryPersistence, updatePassword, GoogleAuthProvider, signInWithPopup, signInWithCredential, sendPasswordResetEmail, sendEmailVerification, deleteUser, updateProfile, OAuthProvider, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, indexedDBLocalPersistence, browserLocalPersistence } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, doc, collection, onSnapshot, runTransaction, setDoc, deleteDoc, deleteField, getDoc, getDocs, query, where, orderBy, limit, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { getFirestore, arrayUnion, connectFirestoreEmulator, doc, collection, onSnapshot, runTransaction, setDoc, deleteDoc, deleteField, getDoc, getDocs, query, where, orderBy, limit, updateDoc, serverTimestamp, type Firestore } from 'firebase/firestore';
 import { cleanBoard, londonDay, openToday, QueueError, type Board } from './board';
 import { APP } from './app';
 import { cleanRules, cleanSale, type PayRules, type Sale } from './sales';
 import { useEmulator, emulatorPorts, write } from './store';
+import { bizOf, businessIds, shopReady, shopsFor } from './shops';
 
 const cfg = {
   apiKey: import.meta.env.PUBLIC_FB_API_KEY, authDomain: import.meta.env.PUBLIC_FB_AUTH_DOMAIN,
@@ -31,6 +32,43 @@ function fb() {
   ready = { auth, db };
   return ready;
 }
+// ---------- whose database ----------
+// ChairQueue's main database (fb().db) holds what belongs to ChairQueue itself: the super admin,
+// the list of shop owners and their shops, agreements, and each customer's own account. Every shop
+// owner (business) then has a database of their own with everything inside their shops: team,
+// queues, takings, prices, and a copy of the details of the customers who use those shops.
+const owners = new Map<string, Firestore>();
+function ownerDb(biz: string): Firestore {
+  const had = owners.get(biz);
+  if (had) return had;
+  fb();
+  const db = getFirestore(getApps()[0], biz);
+  if (useEmulator()) connectFirestoreEmulator(db, '127.0.0.1', emulatorPorts().fs);
+  owners.set(biz, db);
+  return db;
+}
+// The database of the owner a shop belongs to.
+async function at(shop: string): Promise<Firestore> {
+  await shopReady(shop);
+  return ownerDb(bizOf(shop));
+}
+// Watches something at a shop, from the moment its database is known until told to stop.
+function watchAt(shop: string, start: (db: Firestore) => () => void, onError?: () => void): () => void {
+  let stop = () => {}, over = false;
+  at(shop).then((db) => { if (!over) stop = start(db); }, () => onError?.());
+  return () => { over = true; stop(); };
+}
+// ChairQueue's server functions.
+async function ask<T>(name: string, data: Record<string, unknown>, timeout = 60_000): Promise<T> {
+  fb();
+  const { getFunctions, connectFunctionsEmulator, httpsCallable } = await import('firebase/functions');
+  const fns = getFunctions(getApps()[0], 'europe-west2');
+  if (useEmulator()) connectFunctionsEmulator(fns, '127.0.0.1', emulatorPorts().fn);
+  return (await httpsCallable<Record<string, unknown>, T>(fns, name, { timeout })(data)).data;
+}
+// Tells the server a queue has moved, so it can send turn alerts straight away (it also looks by
+// itself every minute). `uid` is the customer whose loyalty card changed, if one did.
+const moved = (shop: string, uid?: string) => { ask('queueMoved', { shop, ...(uid ? { uid } : {}) }).catch(() => { /* the server looks every minute anyway */ }); };
 export const denied = (e: unknown) => String((e as { code?: string }).code ?? '').includes('permission');
 
 // ---------- staff sign-in (real email accounts only; visitors' anonymous sign-ins never count) ----------
@@ -41,33 +79,33 @@ export const staffSignOut = () => signOut(fb().auth);
 // ---------- live updates ----------
 // Calls back at once and again on every change. `live` is false while the connection is down.
 export function watchBoard(shop: string, cb: (b: Board | null, live: boolean) => void, onError?: () => void): () => void {
-  return onSnapshot(doc(fb().db, 'boards', shop), { includeMetadataChanges: true },
+  return watchAt(shop, (db) => onSnapshot(doc(db, 'boards', shop), { includeMetadataChanges: true },
     (snap) => cb(snap.exists() ? cleanBoard(snap.data()) : null, !snap.metadata.fromCache),
-    () => onError?.());
+    () => onError?.()), onError);
 }
 export type Names = Record<string, { name: string; at: number; want: string }>;
 export function watchNames(shop: string, cb: (names: Names) => void, onError?: () => void): () => void {
-  return onSnapshot(collection(fb().db, 'boards', shop, 'names'), (snap) => {
+  return watchAt(shop, (db) => onSnapshot(collection(db, 'boards', shop, 'names'), (snap) => {
     const m: Names = {};
     snap.forEach((d) => { m[d.id] = { name: String(d.data().name ?? ''), at: Number(d.data().at ?? 0), want: String(d.data().want ?? '').slice(0, 80) }; });
     cb(m);
-  }, () => onError?.());
+  }, () => onError?.()), onError);
 }
 // `want` is the haircut the customer picked on the try-on page, shown to the barber with the name.
-export const setName = (shop: string, id: string, name: string, want = '') => setDoc(doc(fb().db, 'boards', shop, 'names', id), { name: name.slice(0, 24), at: Date.now(), ...(want ? { want: want.slice(0, 80) } : {}) });
-export const dropName = (shop: string, id: string) => deleteDoc(doc(fb().db, 'boards', shop, 'names', id));
+export const setName = async (shop: string, id: string, name: string, want = '') => setDoc(doc(await at(shop), 'boards', shop, 'names', id), { name: name.slice(0, 24), at: Date.now(), ...(want ? { want: want.slice(0, 80) } : {}) });
+export const dropName = async (shop: string, id: string) => deleteDoc(doc(await at(shop), 'boards', shop, 'names', id));
 
 // Turn alerts: this phone's alert address, filed under the customer's own account at the shop
 // where they hold a ticket. The server deletes it when the ticket is over.
 // A browser gives `endpoint` and two keys; the app gives `fcm` (and on iPhone `live`, for the lock screen).
 export type AlertAddress = ({ endpoint: string; p256dh: string; auth: string } | { fcm: string; live?: string }) & { day: string; at: number; name: string; page: string; lead?: number };
 const myAlert = async (shop: string) => {
-  const { auth, db } = fb();
+  const { auth } = fb();
   await auth.authStateReady();
   if (!auth.currentUser) throw Object.assign(new Error('sign in first'), { code: 'signin' });
-  return doc(db, 'boards', shop, 'alerts', auth.currentUser.uid);
+  return doc(await at(shop), 'boards', shop, 'alerts', auth.currentUser.uid);
 };
-export const saveAlert = async (shop: string, a: AlertAddress) => setDoc(await myAlert(shop), a, { merge: true });
+export const saveAlert = async (shop: string, a: AlertAddress) => { await setDoc(await myAlert(shop), a, { merge: true }); moved(shop); };
 // Changes how many minutes before their turn the customer wants the first alert.
 export const setAlertLead = async (shop: string, lead: number) => setDoc(await myAlert(shop), { lead }, { merge: true });
 // The iPhone gave (or changed) the address of the queue place on its lock screen.
@@ -78,31 +116,28 @@ export const dropAlert = async (shop: string) => deleteDoc(await myAlert(shop));
 // A staff change: read the latest queue, apply the change, save, all in one step, so two
 // barbers tapping at the same moment can never overwrite each other.
 export async function actStaff(shop: string, fn: (b: Board, now: number) => Board): Promise<Board> {
-  const { auth, db } = fb();
+  const db = await at(shop);
   const ref = doc(db, 'boards', shop);
-  const run = () => runTransaction(db, async (tx) => {
+  const board = await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     const now = Date.now();
     const next = fn(openToday(snap.exists() ? cleanBoard(snap.data()) : null, now), now);
     tx.set(ref, next);
     return next;
   });
-  try {
-    return await run();
-  } catch (e) {
-    if (!denied(e) || !auth.currentUser) throw e;
-    await setDoc(doc(db, 'site', 'owner'), { uid: auth.currentUser.uid }); // the first staff account claims the site
-    return run();
-  }
+  moved(shop);
+  return board;
 }
 
 // A customer change. The customer is signed in to their own account, and the database rules
 // let that account touch only the one ticket filed under it. Only the changed fields are sent.
 export async function actCustomer(shop: string, fn: (b: Board, id: string, now: number) => Board): Promise<{ board: Board; id: string }> {
-  const { auth, db } = fb();
+  const { auth } = fb();
   await auth.authStateReady();
   if (!auth.currentUser) throw Object.assign(new Error('sign in first'), { code: 'signin' });
   const id = auth.currentUser!.uid;
+  const db = await at(shop);
+  await customerOf(shop);
   const ref = doc(db, 'boards', shop);
   const once = () => runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
@@ -127,7 +162,9 @@ export async function actCustomer(shop: string, fn: (b: Board, id: string, now: 
   // first": read the queue again and retry, a few times, a moment apart.
   for (let attempt = 0; ; attempt++) {
     try {
-      return { board: await once(), id };
+      const board = await once();
+      moved(shop);
+      return { board, id };
     } catch (e) {
       if (!denied(e) || attempt >= 4) throw e;
       await new Promise((r) => setTimeout(r, 150 + Math.random() * 300 * (attempt + 1)));
@@ -143,10 +180,11 @@ export async function actCustomer(shop: string, fn: (b: Board, id: string, now: 
 // shop's loyalty card, the visit goes on their history and earns a stamp (or, with `need`
 // stamps and a free cut given, uses them up). `need` is the shop's number of stamps.
 export async function finishSale(shop: string, make: (b: Board, now: number) => { board: Board; sale: Omit<Sale, 'id'> }, member?: { uid: string; pct: number }, loyal?: { uid: string; need: number }): Promise<{ board: Board; sale: Sale; card: LoyaltyCard | null }> {
-  const { auth, db } = fb();
+  const { auth } = fb();
+  const db = await at(shop);
   const ref = doc(db, 'boards', shop);
   const saleRef = doc(collection(db, 'boards', shop, 'sales'));
-  return runTransaction(db, async (tx) => {
+  const done = await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     const memberRef = member ? doc(db, 'boards', shop, 'members', member.uid) : null;
     const had = memberRef ? (await tx.get(memberRef)).exists() : false;
@@ -171,6 +209,8 @@ export async function finishSale(shop: string, make: (b: Board, now: number) => 
     }
     return { board: made.board, sale: { ...sale, id: saleRef.id }, card };
   });
+  moved(shop, done.card ? loyal!.uid : undefined);
+  return done;
 }
 
 // ---------- loyalty card and visit history ----------
@@ -185,17 +225,19 @@ const visitOf = (id: string, d: Record<string, unknown>): Visit => ({ id, at: wh
 // A customer's card at a shop, or null if they have not joined. The customer can read their own;
 // the shop's staff can read the card of a customer in their queue.
 export async function loadCard(shop: string, uid: string): Promise<LoyaltyCard | null> {
-  const s = await getDoc(doc(fb().db, 'boards', shop, 'loyalty', uid));
+  const s = await getDoc(doc(await at(shop), 'boards', shop, 'loyalty', uid));
   return s.exists() ? cardOf(s.data()) : null;
 }
 // The customer's visits at a shop, newest first.
 export async function loadVisits(shop: string, uid: string, max = 50): Promise<Visit[]> {
-  const snap = await getDocs(query(collection(fb().db, 'boards', shop, 'loyalty', uid, 'visits'), orderBy('at', 'desc'), limit(max)));
+  const snap = await getDocs(query(collection(await at(shop), 'boards', shop, 'loyalty', uid, 'visits'), orderBy('at', 'desc'), limit(max)));
   return snap.docs.map((d) => visitOf(d.id, d.data()));
 }
 // The signed-in customer joins a shop's loyalty card scheme. Their details must be saved first.
 export async function joinLoyalty(shop: string): Promise<LoyaltyCard> {
-  const { auth, db } = fb();
+  const { auth } = fb();
+  const db = await at(shop);
+  await customerOf(shop);
   const now = Date.now();
   const card: LoyaltyCard = { at: now, stamps: 0, visits: 0, free: 0, last: now };
   await setDoc(doc(db, 'boards', shop, 'loyalty', auth.currentUser!.uid), { ...card, lv: '' }); // lv: the latest visit's record
@@ -206,22 +248,22 @@ export async function joinLoyalty(shop: string): Promise<LoyaltyCard> {
 // ---- finding a card by mobile number (for walk-ins the desk added by hand) ----
 // A mobile number written one way only: no spaces, and 07… rather than +44 7….
 export const phoneKey = (mobile: string) => cleanMobile(mobile).replace(/^\+44/, '0').replace(/^0044/, '0');
-const phoneRef = (shop: string, mobile: string) => doc(fb().db, 'boards', shop, 'loyaltyPhones', phoneKey(mobile));
+const phoneRef = async (shop: string, mobile: string) => doc(await at(shop), 'boards', shop, 'loyaltyPhones', phoneKey(mobile));
 // The card holder files their card under the mobile number on their details. Does nothing if
 // it is already filed (the database refuses a second record under the same number).
 export async function savePhoneKey(shop: string, mobile?: string): Promise<void> {
   const { auth } = fb();
   const m = mobile ?? (await loadProfile())?.mobile ?? '';
   if (!validMobile(m)) return;
-  const ref = phoneRef(shop, m);
+  const ref = await phoneRef(shop, m);
   const had = await getDoc(ref).then((x) => x.exists(), () => false);
   if (!had) await setDoc(ref, { uid: auth.currentUser!.uid, at: Date.now() });
 }
-export const dropPhoneKey = (shop: string, mobile: string) => (validMobile(mobile) ? deleteDoc(phoneRef(shop, mobile)).catch(() => { /* not filed */ }) : Promise.resolve());
+export const dropPhoneKey = async (shop: string, mobile: string): Promise<void> => { if (validMobile(mobile)) await deleteDoc(await phoneRef(shop, mobile)).catch(() => { /* not filed */ }); };
 // Staff: the loyalty card held under a mobile number at this shop, with the holder's first name.
 export async function findCardByMobile(shop: string, mobile: string): Promise<{ uid: string; name: string; card: LoyaltyCard; visits: Visit[] } | null> {
   if (!validMobile(mobile)) return null;
-  const key = await getDoc(phoneRef(shop, mobile));
+  const key = await getDoc(await phoneRef(shop, mobile));
   const uid = key.exists() ? String(key.data().uid ?? '') : '';
   if (!uid) return null;
   const card = await loadCard(shop, uid);
@@ -233,7 +275,7 @@ export async function findCardByMobile(shop: string, mobile: string): Promise<{ 
 // Removes a customer's card and visit history at a shop: the customer's own choice, or, for the
 // owner, a card nobody has used for 24 months.
 async function dropCard(shop: string, uid: string, mobile?: string): Promise<void> {
-  const { db } = fb();
+  const db = await at(shop);
   const visits = await getDocs(collection(db, 'boards', shop, 'loyalty', uid, 'visits'));
   await Promise.all(visits.docs.map((d) => deleteDoc(d.ref)));
   if (mobile !== undefined) await dropPhoneKey(shop, mobile);
@@ -242,33 +284,33 @@ async function dropCard(shop: string, uid: string, mobile?: string): Promise<voi
     await Promise.all((keys?.docs ?? []).map((d) => deleteDoc(d.ref)));
   }
   await deleteDoc(doc(db, 'boards', shop, 'loyalty', uid));
+  moved(shop, uid);
 }
 export const leaveLoyalty = async (shop: string) => dropCard(shop, fb().auth.currentUser!.uid, (await loadProfile().catch(() => null))?.mobile ?? '');
 // A correction of "what they had" made just after the cut also corrects the visit history.
-export const changeVisit = (shop: string, uid: string, id: string, svc: string) => updateDoc(doc(fb().db, 'boards', shop, 'loyalty', uid, 'visits', id), { svc: svc.slice(0, 80) });
+export const changeVisit = async (shop: string, uid: string, id: string, svc: string) => updateDoc(doc(await at(shop), 'boards', shop, 'loyalty', uid, 'visits', id), { svc: svc.slice(0, 80) });
 // Run from the owner's queue desk with the customer clean-up: cards with no visit for 24 months.
 export async function removeExpiredCards(shops: string[]): Promise<number> {
-  const { db } = fb();
   let n = 0;
   for (const shop of shops) {
-    const snap = await getDocs(query(collection(db, 'boards', shop, 'loyalty'), where('last', '<', Date.now() - (RETENTION_DAYS + 1) * DAY)));
+    const snap = await getDocs(query(collection(await at(shop), 'boards', shop, 'loyalty'), where('last', '<', Date.now() - (RETENTION_DAYS + 1) * DAY)));
     for (const d of snap.docs) await dropCard(shop, d.id).then(() => { n++; }, () => { /* tried again another day */ });
   }
   return n;
 }
-export const changeSale = (shop: string, id: string, patch: Record<string, unknown>) => updateDoc(doc(fb().db, 'boards', shop, 'sales', id), patch);
+export const changeSale = async (shop: string, id: string, patch: Record<string, unknown>) => updateDoc(doc(await at(shop), 'boards', shop, 'sales', id), patch);
 // The owner's reports: every sale at a shop between two dates (inclusive).
 export async function loadSales(shop: string, from: string, to: string): Promise<Sale[]> {
-  const snap = await getDocs(query(collection(fb().db, 'boards', shop, 'sales'), where('day', '>=', from), where('day', '<=', to)));
+  const snap = await getDocs(query(collection(await at(shop), 'boards', shop, 'sales'), where('day', '>=', from), where('day', '<=', to)));
   const out: Sale[] = [];
   snap.forEach((d) => { const s = cleanSale(d.data(), d.id); if (s) out.push(s); });
   return out;
 }
 export async function loadPay(shop: string): Promise<PayRules> {
-  const s = await getDoc(doc(fb().db, 'boards', shop, 'private', 'pay'));
+  const s = await getDoc(doc(await at(shop), 'boards', shop, 'private', 'pay'));
   return cleanRules(s.exists() ? s.data().rules : {});
 }
-export const savePay = (shop: string, rules: PayRules) => setDoc(doc(fb().db, 'boards', shop, 'private', 'pay'), { rules, updatedAt: Date.now() });
+export const savePay = async (shop: string, rules: PayRules) => setDoc(doc(await at(shop), 'boards', shop, 'private', 'pay'), { rules, updatedAt: Date.now() });
 // Whether the signed-in account is the owner (the only one who may open the reports).
 export async function amOwner(): Promise<boolean> {
   const { auth, db } = fb();
@@ -290,8 +332,8 @@ export const PERMS: Perm[] = ['queue', 'chair', 'reports', 'team', 'settings', '
 // `shop` is the login's home shop. `all` gives a login every shop of its business (the shop owner
 // and co-admins always have them all).
 export type StaffInfo = { uid: string; email: string; name: string; shop: string; b: string; role: StaffRole; perms: Perm[]; at: number; agreement?: string; all?: boolean };
-export type Role = 'owner' | 'staff' | 'new' | 'none';
-// The same sets as the database rules (permsOf in firestore.rules).
+export type Role = 'owner' | 'staff' | 'none';
+// The same sets as the database rules (permsOf in rules/owner.rules).
 export const permsOf = (role: StaffRole, perms: Perm[] = []): Perm[] => role === 'admin' || role === 'coadmin' ? [...PERMS]
   : role === 'barber' ? ['chair'] : role === 'desk' ? ['queue', 'settings'] : perms.filter((p) => PERMS.includes(p));
 const ROLES: StaffRole[] = ['admin', 'coadmin', 'barber', 'desk', 'staff'];
@@ -300,13 +342,12 @@ const staffOf = (uid: string, d: Record<string, unknown>): StaffInfo => {
   return { uid, email: String(d.email ?? ''), name: String(d.name ?? ''), shop: String(d.shop ?? ''), b: String(d.b ?? ''), role, perms: permsOf(role, Array.isArray(d.perms) ? d.perms as Perm[] : []), at: Number(d.at ?? 0), ...(d.agreement ? { agreement: String(d.agreement) } : {}), ...(d.all === true ? { all: true } : {}) };
 };
 // What the signed-in account really is: the owner (super admin), a staff login the owner
-// added, the first login on a site nobody owns yet ('new'), or an account that has not been
-// added ('none'). Only the super admin page uses this directly; everything else uses whoAmI.
+// added, or an account that has not been added ('none'). Only the super admin page uses this directly; everything else uses whoAmI.
 // Reads one record, waiting out a weak connection. A read that fails because the internet dropped
 // says nothing about the person: without this, staff on poor wifi were told they are "a customer",
 // and customers were asked for their details again. A refusal by the database still comes straight back.
-async function readSure(path: [string, ...string[]]) {
-  const { auth, db } = fb();
+async function readSure(path: [string, ...string[]], db = fb().db) {
+  const { auth } = fb();
   const uid = auth.currentUser?.uid;
   for (let n = 0; ; n++) {
     try { return await getDoc(doc(db, ...path)); }
@@ -322,11 +363,12 @@ export async function realWho(): Promise<{ role: Role; staff: StaffInfo | null }
   if (!uid) return { role: 'none', staff: null };
   try {
     const o = await readSure(['site', 'owner']);
-    if (!o.exists()) return { role: 'new', staff: null };
-    if (o.data().uid === uid) return { role: 'owner', staff: null };
-  } catch { /* the site has an owner, and it is someone else */ }
+    if (o.exists() && o.data().uid === uid) return { role: 'owner', staff: null };
+  } catch { /* the super admin is someone else */ }
   try {
-    const s = await readSure(['staff', uid]);
+    // Which shop owner this login works for, then what that owner lets it do.
+    const l = await readSure(['logins', uid]);
+    const s = l.exists() ? await readSure(['staff', uid], ownerDb(String(l.data().biz))) : l;
     if (s.exists()) return { role: 'staff', staff: staffOf(uid, s.data()) };
   } catch { /* not a staff login */ }
   return { role: 'none', staff: null };
@@ -372,18 +414,21 @@ export async function whoAmI(): Promise<{ role: Role; staff: StaffInfo | null }>
 export const wholeBiz = (s: StaffInfo) => s.role === 'admin' || s.role === 'coadmin' || s.all === true;
 // Every staff login (the super admin), or one shop's whole team (anyone there with the team permission).
 export async function listStaff(shop?: string): Promise<StaffInfo[]> {
-  const all = collection(fb().db, 'staff');
-  const snap = await getDocs(shop ? query(all, where('shop', '==', shop)) : all);
-  const out: StaffInfo[] = [];
-  snap.forEach((d) => out.push(staffOf(d.id, d.data())));
+  const snaps = shop ? [await getDocs(query(collection(await at(shop), 'staff'), where('shop', '==', shop)))]
+    : await Promise.all(businessIds().map((biz) => getDocs(collection(ownerDb(biz), 'staff'))));
+  const out = snaps.flatMap((snap) => snap.docs.map((d) => staffOf(d.id, d.data())));
   return out.sort((x, y) => (x.role === 'admin' ? -1 : y.role === 'admin' ? 1 : x.name.localeCompare(y.name)));
 }
+// ChairQueue notes which owner each login works for, so it knows whose database to open when that
+// person signs in. The server keeps the note, from the owner's own staff list.
+const syncLogin = (shop: string, uid: string) => ask<{ ok: true }>('syncLogin', { biz: bizOf(shop), uid });
 // What is saved for a login: the fixed roles keep no list; a custom login keeps its own.
 const access = (role: StaffRole, perms: Perm[], b: string, all = false) => ({ role, b: permsOf(role, perms).includes('chair') ? b : '', ...(role === 'staff' ? { perms: permsOf('staff', perms) } : {}), ...(all && role !== 'coadmin' ? { all: true } : {}) });
 // The shop makes a login for a barber, the front desk, a co-admin or a custom role. The new
 // account is created on a second, temporary connection, so the person making it stays signed in.
 export async function createStaffLogin(input: { email: string; password: string; name: string; shop: string; b: string; role: Exclude<StaffRole, 'admin'>; perms?: Perm[]; all?: boolean }): Promise<StaffInfo> {
-  const { auth, db } = fb();
+  const { auth } = fb();
+  const db = await at(input.shop);
   const second = initializeApp(cfg, `staff-maker-${Date.now()}`);
   try {
     const a2 = initializeAuth(second, { persistence: inMemoryPersistence });
@@ -399,7 +444,11 @@ export async function createStaffLogin(input: { email: string; password: string;
     await signOut(a2);
     if (uid === auth.currentUser?.uid) throw Object.assign(new Error('own'), { code: 'own-login' });
     const info = { email: input.email.slice(0, 120), name: input.name.trim().slice(0, 30), shop: input.shop, at: Date.now(), ...access(input.role, input.perms ?? [], input.b, input.all) };
+    const had = await getDoc(doc(db, 'staff', uid)).then((x) => x.exists(), () => false);
     await setDoc(doc(db, 'staff', uid), info);
+    // A login works for one shop owner only: the server refuses one already used by another.
+    try { await syncLogin(input.shop, uid); }
+    catch (e) { if (!had) await deleteDoc(doc(db, 'staff', uid)).catch(() => { /* it opens nothing without the note */ }); throw e; }
     return staffOf(uid, info);
   } finally {
     await deleteApp(second).catch(() => { /* already closed */ });
@@ -408,14 +457,18 @@ export async function createStaffLogin(input: { email: string; password: string;
 // Changes what an existing login may do (never the shop owner's: the database refuses that).
 export async function saveStaffAccess(l: StaffInfo, role: Exclude<StaffRole, 'admin'>, perms: Perm[], b: string, all = false, shop = l.shop): Promise<StaffInfo> {
   const info = { email: l.email, name: l.name, shop, at: l.at, ...access(role, perms, b, all) };
-  await setDoc(doc(fb().db, 'staff', l.uid), info);
+  await setDoc(doc(await at(shop), 'staff', l.uid), info);
+  await syncLogin(shop, l.uid).catch(() => { /* the server puts it right within the hour */ });
   return staffOf(l.uid, info);
 }
-export const removeStaffLogin = (uid: string) => deleteDoc(doc(fb().db, 'staff', uid));
+export async function removeStaffLogin(uid: string, shop: string): Promise<void> {
+  await deleteDoc(doc(await at(shop), 'staff', uid));
+  await syncLogin(shop, uid).catch(() => { /* without a staff record the login opens nothing */ });
+}
 export const changePassword = (password: string) => updatePassword(fb().auth.currentUser!, password);
 // One barber's sales on one day (their own "takings today"; the rules refuse anyone else's).
 export async function loadBarberDay(shop: string, b: string, day: string): Promise<Sale[]> {
-  const snap = await getDocs(query(collection(fb().db, 'boards', shop, 'sales'), where('b', '==', b), where('day', '==', day)));
+  const snap = await getDocs(query(collection(await at(shop), 'boards', shop, 'sales'), where('b', '==', b), where('day', '==', day)));
   const out: Sale[] = [];
   snap.forEach((d) => { const s = cleanSale(d.data(), d.id); if (s) out.push(s); });
   return out;
@@ -514,10 +567,13 @@ export function authMessage(e: unknown): string {
 
 // ---------- a customer's own details ----------
 // Only what the queue needs: first name, email and mobile. Never a date of birth or an address.
-export type Profile = { name: string; email: string; mobile: string; at: number; seen: number };
+// `biz` is the shop owners they are a customer of: each has a copy of these details, so a shop can
+// ring someone in its queue, and no shop can open anyone else's.
+export type Profile = { name: string; email: string; mobile: string; at: number; seen: number; biz: string[] };
 export const cleanMobile = (x: string) => x.replace(/[\s().-]/g, '');
 export const validMobile = (x: string) => /^\+?\d{9,15}$/.test(cleanMobile(x));
-const profileOf = (d: Record<string, unknown>): Profile => ({ name: String(d.name ?? ''), email: String(d.email ?? ''), mobile: String(d.mobile ?? ''), at: Number(d.at ?? 0), seen: Number(d.seen ?? 0) });
+const profileOf = (d: Record<string, unknown>): Profile => ({ name: String(d.name ?? ''), email: String(d.email ?? ''), mobile: String(d.mobile ?? ''), at: Number(d.at ?? 0), seen: Number(d.seen ?? 0), biz: Array.isArray(d.biz) ? d.biz.map(String) : [] });
+const copyOf = ({ biz: _, ...p }: Profile) => p; // what a shop owner's database holds
 export async function loadProfile(): Promise<Profile | null> {
   const s = await readSure(['customers', fb().auth.currentUser!.uid]);
   return s.exists() ? profileOf(s.data()) : null;
@@ -526,18 +582,35 @@ export async function saveProfile(input: { name: string; mobile: string }, old: 
   const { auth, db } = fb();
   const u = auth.currentUser!;
   const now = Date.now();
-  const p: Profile = { name: input.name.trim().replace(/\s+/g, ' ').slice(0, 24), email: u.email ?? '', mobile: cleanMobile(input.mobile), at: old?.at || now, seen: now };
-  await setDoc(doc(db, 'customers', u.uid), p);
+  const biz = (await loadProfile())?.biz ?? old?.biz ?? [];
+  const p: Profile = { name: input.name.trim().replace(/\s+/g, ' ').slice(0, 24), email: u.email ?? '', mobile: cleanMobile(input.mobile), at: old?.at || now, seen: now, biz };
+  await setDoc(doc(db, 'customers', u.uid), copyOf(p), { merge: true });
+  await Promise.all(biz.map((b) => setDoc(doc(ownerDb(b), 'customers', u.uid), copyOf(p))));
   return p;
+}
+// Before a customer first joins a queue or a loyalty card, the shop's owner gets a copy of their
+// details. The owner is noted on the customer's own account first, so that changing or deleting
+// the account always reaches every copy.
+const known = new Set<string>();
+async function customerOf(shop: string): Promise<void> {
+  const uid = fb().auth.currentUser!.uid, biz = bizOf(shop);
+  if (known.has(`${uid} ${biz}`)) return;
+  const ref = doc(await at(shop), 'customers', uid);
+  const p = await loadProfile();
+  if (!p) return; // no details yet: the database asks for them first
+  if (!p.biz.includes(biz)) await updateDoc(doc(fb().db, 'customers', uid), { biz: arrayUnion(biz) });
+  if (!(await getDoc(ref)).exists()) await setDoc(ref, copyOf(p));
+  known.add(`${uid} ${biz}`);
 }
 // The shop can ring a customer who is in the queue. Staff logins only, one customer at a time.
 // Someone who works at several shops of their business first notes which one they are at: the
 // database opens a customer's record only to the shop whose queue or loyalty card they are in.
 export async function customerContact(shop: string, uid: string): Promise<{ name: string; mobile: string } | null> {
   const me = fb().auth.currentUser?.uid;
-  const mine = me ? await getDoc(doc(fb().db, 'staff', me)).catch(() => null) : null;
-  if (mine?.exists()) await setDoc(doc(fb().db, 'staff', me!, 'now', 'shop'), { shop, at: Date.now() }).catch(() => { /* their own shop still works */ });
-  const s = await getDoc(doc(fb().db, 'customers', uid));
+  const db = await at(shop);
+  const mine = me ? await getDoc(doc(db, 'staff', me)).catch(() => null) : null;
+  if (mine?.exists()) await setDoc(doc(db, 'staff', me!, 'now', 'shop'), { shop, at: Date.now() }).catch(() => { /* their own shop still works */ });
+  const s = await getDoc(doc(db, 'customers', uid));
   return s.exists() ? { name: String(s.data().name ?? ''), mobile: String(s.data().mobile ?? '') } : null;
 }
 // Retention: a customer's details are kept for 24 months after they last signed in. Signing
@@ -551,48 +624,59 @@ export async function noteSeen(p: Profile): Promise<Profile> {
 // Run from the owner's queue desk: removes the details of customers who have not signed in for
 // 24 months. The database refuses to show or delete any record that is not past that date.
 export async function removeExpiredCustomers(): Promise<number> {
-  const { db } = fb();
-  const snap = await getDocs(query(collection(db, 'customers'), where('seen', '<', Date.now() - (RETENTION_DAYS + 1) * DAY)));
   let n = 0;
-  for (const d of snap.docs) { await deleteDoc(d.ref).then(() => { n++; }, () => { /* tried again another day */ }); }
+  // The shop owners' copies first, then the accounts' own records.
+  for (const db of [...businessIds().map(ownerDb), fb().db]) {
+    const snap = await getDocs(query(collection(db, 'customers'), where('seen', '<', Date.now() - (RETENTION_DAYS + 1) * DAY)));
+    for (const d of snap.docs) { await deleteDoc(d.ref).then(() => { n++; }, () => { /* tried again another day */ }); }
+  }
   return n;
 }
+// The shops, of those given, whose owner has this customer's details: nowhere else holds anything.
+const usedBy = (p: Profile | null, shops: string[]) => (p ? shops.filter((shop) => p.biz.includes(bizOf(shop))) : shops);
 // Everything held about the signed-in customer, for "Download my details".
 export async function exportMine(shops: string[]): Promise<Record<string, unknown>> {
   const { auth, db } = fb();
   const u = auth.currentUser!;
+  const details = await loadProfile();
+  const used = usedBy(details, shops);
   const tickets: Record<string, unknown> = {};
-  for (const shop of shops) {
-    const b = await getDoc(doc(db, 'boards', shop));
+  for (const shop of used) {
+    const b = await getDoc(doc(await at(shop), 'boards', shop));
     const t = b.exists() ? cleanBoard(b.data()).t[u.uid] : undefined;
     if (t) tickets[shop] = t;
   }
   const tries: Record<string, unknown> = {};
   await getDocs(collection(db, 'tryonUsers', u.uid, 'months')).then((snap) => snap.forEach((d) => { tries[d.id] = d.data(); }), () => { /* none */ });
   const loyalty: Record<string, unknown> = {};
-  for (const shop of shops) {
+  for (const shop of used) {
     const card = await loadCard(shop, u.uid).catch(() => null);
     if (card) loyalty[shop] = { card, visits: await loadVisits(shop, u.uid, 1000).catch(() => []) };
   }
-  return { exportedAt: new Date().toISOString(), account: { email: u.email, signInMethods: u.providerData.map((x) => x.providerId), created: u.metadata.creationTime, lastSignIn: u.metadata.lastSignInTime }, details: await loadProfile(), ticketsToday: tickets, haircutTryOnCounts: tries, loyaltyCards: loyalty };
+  return { exportedAt: new Date().toISOString(), account: { email: u.email, signInMethods: u.providerData.map((x) => x.providerId), created: u.metadata.creationTime, lastSignIn: u.metadata.lastSignInTime }, details, ticketsToday: tickets, haircutTryOnCounts: tries, loyaltyCards: loyalty };
 }
 // "Delete my account": gives up any place in a queue, removes the customer's details and then
 // the sign-in itself. Firebase asks for a recent sign-in before it will remove the sign-in.
 export async function deleteMine(shops: string[]): Promise<void> {
   const { auth, db } = fb();
   const u = auth.currentUser!;
-  const mobile = (await loadProfile().catch(() => null))?.mobile ?? '';
-  for (const shop of shops) {
-    const ref = doc(db, 'boards', shop);
+  const p = await loadProfile();
+  const mobile = p?.mobile ?? '';
+  for (const shop of usedBy(p, shops)) {
+    const there = await at(shop);
+    const ref = doc(there, 'boards', shop);
     const b = await getDoc(ref);
     const t = b.exists() ? cleanBoard(b.data()).t[u.uid] : undefined;
     if (t && t.s !== 'chair') await updateDoc(ref, { [`t.${u.uid}`]: deleteField(), updatedAt: Date.now() }).catch(() => { /* the shop clears it at the end of the day */ });
-    await deleteDoc(doc(db, 'boards', shop, 'alerts', u.uid)).catch(() => { /* no turn alerts */ });
-    await deleteDoc(doc(db, 'boards', shop, 'names', u.uid)).catch(() => { /* nothing stored */ });
+    await deleteDoc(doc(there, 'boards', shop, 'alerts', u.uid)).catch(() => { /* no turn alerts */ });
+    await deleteDoc(doc(there, 'boards', shop, 'names', u.uid)).catch(() => { /* nothing stored */ });
     await dropCard(shop, u.uid, mobile).catch(() => { /* no loyalty card here */ });
   }
   // Old monthly counts of haircut previews. The database keeps the running total, so the free previews cannot be claimed twice.
   await getDocs(collection(db, 'tryonUsers', u.uid, 'months')).then((snap) => Promise.all(snap.docs.map((d) => deleteDoc(d.ref).catch(() => { /* this month's */ }))), () => { /* none */ });
+  // Every shop owner's copy, then the account's own record. If one cannot be reached this stops here,
+  // with the account still there to try again.
+  for (const biz of p?.biz ?? []) await deleteDoc(doc(ownerDb(biz), 'customers', u.uid));
   await deleteDoc(doc(db, 'customers', u.uid));
   await deleteUser(u);
   if (APP) { const n = await import('./native'); await n.nativeSignOut().catch(() => { /* not signed in on the phone */ }); await n.endTicketExtras(); }
@@ -605,56 +689,50 @@ export async function moneyShops(all: string[]): Promise<string[]> {
   const who = await whoAmI();
   if (who.role === 'owner') return all;
   if (who.role !== 'staff' || !who.staff?.perms.includes('reports')) return [];
-  const { shopsFor } = await import('./shops');
   const mine = shopsFor(who.staff);
   return all.filter((s) => mine.includes(s));
 }
 export type ShopDetails = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: 'setup' | 'live' | 'paused'; queue: number; area: string; website: string; geo?: [number, number] | null };
 const within = (x: number, max: number) => Math.min(max, Math.max(0, Math.round(x) || 0));
-export const saveShopDetails = (shop: string, d: ShopDetails) => setDoc(doc(fb().db, 'shops', shop), {
+// A shop's record is kept twice: in its owner's database, whose rules go by it, and on ChairQueue's
+// public list of shops. Both are saved together, the owner's first.
+async function saveBoth(biz: string, path: [string, string], d: Record<string, unknown>) {
+  for (const db of [ownerDb(biz), fb().db]) await setDoc(doc(db, ...path), d, { merge: true });
+}
+export const saveShopDetails = async (shop: string, d: ShopDetails) => { await shopReady(shop); await saveBoth(bizOf(shop), ['shops', shop], {
   name: d.name.trim().slice(0, 40), place: d.place.trim().slice(0, 160), phone: d.phone.trim().slice(0, 24), hours: d.hours.trim().slice(0, 200), directionsUrl: d.directionsUrl.trim().slice(0, 300), offer: within(d.offer, 50), tryOn: within(d.tryOn, 20), tryCap: within(d.tryCap, 5000), loyalty: d.loyalty >= 2 ? within(d.loyalty, 20) : 0,
   status: d.status, queue: d.queue ? 1 : 0, area: d.area.trim().slice(0, 40), website: d.website.trim().slice(0, 200), updatedAt: Date.now(),
   ...(d.geo ? { lat: d.geo[0], lng: d.geo[1] } : { lat: deleteField(), lng: deleteField() }),
-}, { merge: true });
+}); };
 // The super admin adds a new shop. It starts 'being set up': its owner signs the partner
 // agreement, then gets their login, and customers can join only once the shop is made live.
 // `id` becomes its web address (chairqueue.com/queue/<id>/) and can never change.
 export const SHOP_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-// A business: one shop owner's company, with one or more shops. Everything it has is sealed off
-// from every other business by the database rules. Only the super admin adds or renames one.
-export async function saveBusiness(id: string, b: { name: string; prices: 'shop' | 'shared' }, isNew = false): Promise<void> {
-  const ref = doc(fb().db, 'businesses', id);
-  if (isNew && (await getDoc(ref)).exists()) throw Object.assign(new Error('taken'), { code: 'biz-taken' });
-  await setDoc(ref, { name: b.name.trim().slice(0, 60), prices: b.prices, updatedAt: Date.now(), ...(isNew ? { createdAt: Date.now() } : {}) }, { merge: true });
-}
-// Puts a shop from before businesses existed under a business (once: it never moves again).
-export const setShopBusiness = (shop: string, biz: string) => setDoc(doc(fb().db, 'shops', shop), { biz, updatedAt: Date.now() }, { merge: true });
-export async function createShop(id: string, d: Pick<ShopDetails, 'name' | 'area' | 'place' | 'phone' | 'hours'>, biz = ''): Promise<void> {
-  const ref = doc(fb().db, 'shops', id);
-  if ((await getDoc(ref)).exists()) throw Object.assign(new Error('taken'), { code: 'shop-taken' });
+// A business: one shop owner's company, with one or more shops, in a database of its own. The
+// server makes the database (it takes a minute or so); only the super admin can ask it to.
+export const addBusiness = (id: string, b: { name: string; prices: 'shop' | 'shared' }) => ask<{ ok: true }>('addBusiness', { id, name: b.name.trim().slice(0, 60), prices: b.prices }, 300_000);
+export const saveBusiness = (id: string, b: { name: string; prices: 'shop' | 'shared' }) => saveBoth(id, ['businesses', id], { name: b.name.trim().slice(0, 60), prices: b.prices, updatedAt: Date.now() });
+export async function createShop(id: string, d: Pick<ShopDetails, 'name' | 'area' | 'place' | 'phone' | 'hours'>, biz: string): Promise<void> {
+  if ((await getDoc(doc(fb().db, 'shops', id))).exists()) throw Object.assign(new Error('taken'), { code: 'shop-taken' });
   const now = Date.now();
-  await setDoc(ref, {
+  await saveBoth(biz, ['shops', id], {
     name: d.name.trim().slice(0, 40), area: d.area.trim().slice(0, 40), place: d.place.trim().slice(0, 160), phone: d.phone.trim().slice(0, 24), hours: d.hours.trim().slice(0, 200),
-    directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1, createdAt: now, updatedAt: now, ...(biz ? { biz } : {}),
+    directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1, createdAt: now, updatedAt: now, biz,
   });
 }
 // A shop's own price list (and its special dates and notice). The shop owner, co-admins and
 // logins with the prices permission change their shop's; the super admin can change any shop's.
 // `template` saves the default list every new shop starts from (super admin only).
-export const saveShopMenu = (shop: string, menu: unknown[], visit?: { notice: string; overrides: unknown[] }) => setDoc(doc(fb().db, 'menus', shop), {
+export const saveShopMenu = async (shop: string, menu: unknown[], visit?: { notice: string; overrides: unknown[] }) => setDoc(doc(await at(shop), 'menus', shop), {
   json: JSON.stringify(menu), ...(visit && (visit.notice || visit.overrides.length) ? { visit: JSON.stringify(visit) } : {}), updatedAt: Date.now(),
 });
 // One price list for every shop of a business (when it chose shared prices).
-export const saveBizMenu = (biz: string, menu: unknown[]) => setDoc(doc(fb().db, 'bizMenus', biz), { json: JSON.stringify(menu), updatedAt: Date.now() });
+export const saveBizMenu = (biz: string, menu: unknown[]) => setDoc(doc(ownerDb(biz), 'bizMenus', biz), { json: JSON.stringify(menu), updatedAt: Date.now() });
 export const saveTemplate = (menu: unknown[]) => setDoc(doc(fb().db, 'site', 'template'), { json: JSON.stringify(menu), updatedAt: Date.now() });
-// Hampton's list from before every shop had its own: Hampton's own website may still read it.
-export const saveLegacyMenu = (menu: unknown[], visit?: { notice: string; overrides: unknown[] }) => setDoc(doc(fb().db, 'site', 'menu'), {
-  json: JSON.stringify(menu), ...(visit && (visit.notice || visit.overrides.length) ? { visit: JSON.stringify(visit) } : {}), updatedAt: Date.now(),
-});
 // Whether this customer has already had their first-visit member discount at this shop.
 // A customer can ask about themselves; the shop's staff can ask about a customer in their queue.
 export async function memberUsed(shop: string, uid: string): Promise<boolean> {
-  return (await getDoc(doc(fb().db, 'boards', shop, 'members', uid))).exists();
+  return (await getDoc(doc(await at(shop), 'boards', shop, 'members', uid))).exists();
 }
 
 // ---------- haircut try-on ----------
@@ -664,14 +742,7 @@ const monthNow = () => new Date().toISOString().slice(0, 7);
 export type TryOnResult = { image: string; used: number; free: number };
 // With `view: 'turn'`, `image` is a finished front picture and the answer is the same look from
 // the side and from behind (one picture, two panels). It counts as one preview.
-export async function tryOn(input: { shop: string; image: string; top?: string; sides?: string; beard?: string; view?: 'turn' }): Promise<TryOnResult> {
-  fb();
-  const { getFunctions, connectFunctionsEmulator, httpsCallable } = await import('firebase/functions');
-  const fns = getFunctions(getApps()[0], 'europe-west2');
-  if (useEmulator()) connectFunctionsEmulator(fns, '127.0.0.1', emulatorPorts().fn);
-  const call = httpsCallable<Record<string, unknown>, TryOnResult>(fns, 'tryOn', { timeout: 130_000 });
-  return (await call({ ...input, consent: true })).data;
-}
+export const tryOn = (input: { shop: string; image: string; top?: string; sides?: string; beard?: string; view?: 'turn' }) => ask<TryOnResult>('tryOn', { ...input, consent: true }, 130_000);
 // Why a try-on did not work: 'member' (no free previews left), 'shop' (the shop's monthly limit),
 // 'off', 'details', 'photo', 'signin', or 'busy' for anything else.
 export const tryOnReason = (e: unknown): string => String((e as { details?: { reason?: string } }).details?.reason ?? 'busy');
@@ -685,9 +756,7 @@ export async function pictureReports(): Promise<PictureReport[]> {
 export const closePictureReport = (id: string) => deleteDoc(doc(fb().db, 'pictureReports', id));
 // The loyalty card in Apple Wallet or Google Wallet: the server makes and signs it.
 export async function addToWallet(shop: string, kind: 'apple' | 'google'): Promise<void> {
-  const { getFunctions, httpsCallable } = await import('firebase/functions');
-  fb();
-  const r = (await httpsCallable<Record<string, unknown>, { pass?: string; link?: string }>(getFunctions(getApps()[0], 'europe-west2'), kind === 'apple' ? 'walletApple' : 'walletGoogle')({ shop })).data;
+  const r = await ask<{ pass?: string; link?: string }>(kind === 'apple' ? 'walletApple' : 'walletGoogle', { shop });
   const n = await import('./native');
   if (r.pass) await n.cq.addPass({ data: r.pass });
   else if (r.link) await n.openWeb(r.link);
@@ -700,7 +769,7 @@ export async function tryOnUsed(): Promise<number> {
 }
 // How many try-on pictures a shop has made this month (the owner and that shop's admin).
 export async function tryOnMade(shop: string): Promise<number> {
-  const s = await getDoc(doc(fb().db, 'tryonShops', shop, 'months', monthNow()));
+  const s = await getDoc(doc(await at(shop), 'tryonShops', shop, 'months', monthNow()));
   return Number(s.data()?.n ?? 0) || 0;
 }
 
@@ -747,19 +816,10 @@ export async function myAgreements(email: string): Promise<Agreement[]> {
 }
 // Once the agreement is signed by both, the super admin makes the person who signed it the
 // shop owner: their own account (the one they signed with) becomes the shop's owner login.
-// The database checks the agreement: active, for this shop, signed by this account.
+// The server checks the agreement: active, for this shop, signed by this account.
 export async function makeShopOwner(a: Agreement): Promise<StaffInfo> {
   if (a.status !== 'active' || !a.signed) throw Object.assign(new Error('not-signed'), { code: 'not-signed' });
-  const info = { email: a.signed.email.slice(0, 120), name: a.signed.name.trim().slice(0, 30), shop: a.shop, b: '', role: 'admin' as const, at: Date.now(), agreement: a.id };
-  await setDoc(doc(fb().db, 'staff', a.signed.uid), info);
-  return staffOf(a.signed.uid, info);
-}
-// Who already has a login at each shop (the super admin's onboarding list).
-export async function staffAt(shop: string): Promise<StaffInfo[]> {
-  const snap = await getDocs(query(collection(fb().db, 'staff'), where('shop', '==', shop)));
-  const out: StaffInfo[] = [];
-  snap.forEach((d) => out.push(staffOf(d.id, d.data())));
-  return out;
+  return staffOf(a.signed.uid, await ask<Record<string, unknown>>('makeOwner', { agreement: a.id }));
 }
 export async function sendAgreement(input: { shop: string; title: string; version: string; body: string; partnerEmail: string; ownerName: string }): Promise<string> {
   const { auth, db } = fb();

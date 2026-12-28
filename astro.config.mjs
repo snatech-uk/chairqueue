@@ -19,7 +19,7 @@ async function addedShops() {
     const str = (f, k, max) => String(f?.[k]?.stringValue ?? '').slice(0, max);
     return ((await r.json()).documents ?? []).map((/** @type {any} */ d) => {
       const f = d.fields ?? {};
-      return { id: d.name.split('/').pop(), name: str(f, 'name', 40), area: str(f, 'area', 40), place: str(f, 'place', 160), phone: str(f, 'phone', 24), hours: str(f, 'hours', 200), directionsUrl: str(f, 'directionsUrl', 300), website: str(f, 'website', 200), status: str(f, 'status', 10) || 'live' };
+      return { id: d.name.split('/').pop(), biz: str(f, 'biz', 40), name: str(f, 'name', 40), area: str(f, 'area', 40), place: str(f, 'place', 160), phone: str(f, 'phone', 24), hours: str(f, 'hours', 200), directionsUrl: str(f, 'directionsUrl', 300), website: str(f, 'website', 200), status: str(f, 'status', 10) || 'live' };
     }).filter((/** @type {{ id: string, name: string }} */ s) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s.id) && s.name);
   } catch (e) {
     console.warn(`[shops] Could not read the added shops (${e instanceof Error ? e.message : e}); building with the shops in site.ts only.`);

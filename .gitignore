@@ -55,3 +55,5 @@ dist-app/
 *.p12
 *.mobileprovision
 /shots/
+# made from rules/ by the tests and before a deploy
+rules/test.rules

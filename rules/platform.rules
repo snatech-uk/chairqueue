@@ -1,0 +1,204 @@
+rules_version = '2';
+// The rules of ChairQueue's MAIN database: what belongs to ChairQueue itself, above every shop owner.
+//   site/owner         who the super admin (SNA Tech) is
+//   site/template      the default price list new shops start from
+//   businesses, shops  the public list of shop owners and their shops, and which owner each is under
+//   logins             which shop owner each staff login works for (written by the server only)
+//   customers          each customer's own ChairQueue account
+//   agreements         partner agreements between SNA Tech and shop owners
+//   tryonUsers, pictureReports
+// Everything inside a shop (team, queue, takings, prices, its customers) is in that owner's own
+// database, with its own rules: rules/owner.rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function ownerPath() { return /databases/$(database)/documents/site/owner; }
+    function loginPath() { return /databases/$(database)/documents/logins/$(request.auth.uid); }
+    // Real accounts only (email and password, Google, or Apple): an anonymous sign-in never counts.
+    function isAccount() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider in ['password', 'google.com', 'apple.com'];
+    }
+    // The super admin.
+    function isOwner() {
+      return isAccount() && exists(ownerPath()) && get(ownerPath()).data.uid == request.auth.uid;
+    }
+    // The super admin, or someone the super admin listed as an admin. Shop staff are NOT admins.
+    function isAdmin() {
+      return isAccount() && exists(ownerPath())
+        && (get(ownerPath()).data.uid == request.auth.uid || request.auth.uid in get(ownerPath()).data.get('admins', []));
+    }
+
+    // A published price list: the json list of categories and services, and nothing else here. Sizes are capped so nobody can fill the database.
+    function validMenu() {
+      return request.resource.data.keys().hasOnly(['json', 'updatedAt'])
+        && request.resource.data.json is string
+        && request.resource.data.json.size() < 20000;
+    }
+    // The default price list every new shop starts from. Only the super admin changes it.
+    match /site/template {
+      allow read: if true;
+      allow write: if isAdmin() && validMenu();
+    }
+
+    // Who the super admin is. Set once when the project was made, never from a browser.
+    match /site/owner {
+      allow get: if request.auth != null && (resource == null || resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+
+    // The shop owners (businesses). The server adds one together with its database (its name is the
+    // business's id); the super admin can then rename it and choose how it prices.
+    match /businesses/{biz} {
+      allow read: if true;
+      allow update: if isOwner()
+        && request.resource.data.keys().hasOnly(['name', 'prices', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && request.resource.data.get('prices', 'shop') in ['shop', 'shared']
+        && request.resource.data.updatedAt is int;
+      allow create, delete: if false;
+    }
+
+    // The public list of shops: each shop's details, switches and which owner it is under. The
+    // owner's own database holds the same record, which its rules go by. Only the super admin
+    // changes either, and both are saved together.
+    match /shops/{shop} {
+      allow read: if true;
+      // A new shop's id is its web address on ChairQueue (chairqueue.com/queue/<id>/), so it is
+      // short, lower case, letters, numbers and dashes, and it can never be renamed.
+      allow create, update: if isOwner()
+        && shop.size() >= 3 && shop.size() <= 30 && shop.matches('^[a-z0-9]+(-[a-z0-9]+)*$')
+        && request.resource.data.keys().hasOnly(['name', 'area', 'place', 'phone', 'hours', 'directionsUrl', 'website', 'offer', 'tryOn', 'tryCap', 'loyalty', 'status', 'queue', 'createdAt', 'updatedAt', 'biz', 'lat', 'lng'])
+        // Where the shop is on the map (optional), so customers' phones can check in on arrival.
+        && ('lat' in request.resource.data) == ('lng' in request.resource.data)
+        && request.resource.data.get('lat', 0) is number && request.resource.data.get('lat', 0) >= -90 && request.resource.data.get('lat', 0) <= 90
+        && request.resource.data.get('lng', 0) is number && request.resource.data.get('lng', 0) >= -180 && request.resource.data.get('lng', 0) <= 180
+        // The business it belongs to must exist. A shop never moves to another business once it has one.
+        && 'biz' in request.resource.data && exists(/databases/$(database)/documents/businesses/$(request.resource.data.biz))
+        && (resource == null || request.resource.data.biz == resource.data.biz)
+        // Being set up, live, or paused; and whether customers can join the queue from their phone.
+        && request.resource.data.get('status', 'live') in ['setup', 'live', 'paused']
+        && request.resource.data.get('queue', 1) in [0, 1]
+        && request.resource.data.get('area', '') is string && request.resource.data.get('area', '').size() <= 40
+        && request.resource.data.get('website', '') is string && request.resource.data.get('website', '').size() <= 200
+        && request.resource.data.get('createdAt', 0) is int
+        // Haircut try-on: free tries per member each month (0 = switched off), and the most
+        // pictures the shop can make in a month.
+        && request.resource.data.get('tryOn', 0) is int && request.resource.data.get('tryOn', 0) >= 0 && request.resource.data.get('tryOn', 0) <= 20
+        && request.resource.data.get('tryCap', 0) is int && request.resource.data.get('tryCap', 0) >= 0 && request.resource.data.get('tryCap', 0) <= 5000
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 40
+        && request.resource.data.place is string && request.resource.data.place.size() <= 160
+        && request.resource.data.phone is string && request.resource.data.phone.size() <= 24
+        && request.resource.data.hours is string && request.resource.data.hours.size() <= 200
+        && request.resource.data.directionsUrl is string && request.resource.data.directionsUrl.size() <= 300
+        && request.resource.data.get('offer', 0) is int && request.resource.data.get('offer', 0) >= 0 && request.resource.data.get('offer', 0) <= 50
+        // Loyalty card: paid haircuts needed for a free one (0 = no loyalty card at this shop).
+        && request.resource.data.get('loyalty', 0) is int && (request.resource.data.get('loyalty', 0) == 0
+          || (request.resource.data.get('loyalty', 0) >= 2 && request.resource.data.get('loyalty', 0) <= 20))
+        && request.resource.data.updatedAt is int;
+      allow delete: if false;
+    }
+
+    // Which shop owner's database a staff login works in. The server keeps it in step with the
+    // owner's own staff list, which is what decides what the login may do.
+    match /logins/{uid} {
+      allow get: if isAccount() && (request.auth.uid == uid || isOwner());
+      allow list: if isOwner();
+      allow write: if false;
+    }
+
+    // A haircut preview someone reported as wrong or offensive: the haircut and their words, never
+    // the picture. Only the super admin reads them, and deletes each one once it is dealt with.
+    match /pictureReports/{id} {
+      allow read, delete: if isOwner();
+      allow create: if isAccount()
+        && request.resource.data.keys().hasOnly(['shop', 'look', 'why', 'uid', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.shop is string && request.resource.data.shop.size() <= 40
+        && request.resource.data.look is string && request.resource.data.look.size() <= 120
+        && request.resource.data.why is string && request.resource.data.why.size() <= 500
+        && request.resource.data.at == request.time;
+      allow update: if false;
+    }
+
+    // A customer's ChairQueue account: first name, email and mobile, nothing else, and the shop
+    // owners they are a customer of (`biz`). Only the customer can open, change or delete it. No
+    // shop can: a shop sees the copy the customer's phone leaves in that owner's database.
+    match /customers/{uid} {
+      // Kept for 24 months after the customer last signed in. The super admin's queue desk removes
+      // them after that, and may list only records past that date.
+      function expired() { return resource.data.seen < request.time.toMillis() - 63072000000; }
+      allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow list: if isOwner() && expired();
+      allow create, update: if isAccount() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'email', 'mobile', 'at', 'seen', 'biz'])
+        && request.resource.data.keys().hasAll(['name', 'email', 'mobile', 'at', 'seen'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 24
+        && request.resource.data.email is string && request.resource.data.email == request.auth.token.email
+        && request.resource.data.mobile is string && request.resource.data.mobile.matches('^[+]?[0-9]{9,15}$')
+        && request.resource.data.at is int && request.resource.data.seen is int
+        && request.resource.data.get('biz', []) is list && request.resource.data.get('biz', []).size() <= 200;
+      allow delete: if request.auth != null && (request.auth.uid == uid || (isOwner() && expired()));
+    }
+
+    // Haircut try-on counters. Only the server function writes them; no photo or picture is
+    // ever stored. A member can see their own count of tries, and can remove a month's count
+    // once that month is over (so "Delete my account" clears them). The count for the month
+    // in progress stays, or the free tries could be reset by deleting it.
+    match /tryonUsers/{uid}/months/{month} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow delete: if request.auth != null && request.auth.uid == uid && resource.data.until < request.time.toMillis();
+      allow create, update: if false;
+    }
+    // Partner agreements (SNA Tech and a shop). The owner writes one, frozen, for a shop's admin
+    // to sign; the text and its fingerprint (hash) can never change afterwards. The partner named
+    // on it (by email) signs once; then the owner countersigns once. Nothing is ever deleted: an
+    // unsigned agreement can only be withdrawn, and a new one written.
+    match /agreements/{id} {
+      function adminOf(shop) { return isAccount() && exists(loginPath()) && get(loginPath()).data.shop == shop && get(loginPath()).data.role == 'admin'; }
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function n() { return request.resource.data; }
+      // The person it is for, before they have any shop login: the account whose email the
+      // agreement names, once that email is confirmed (Google, or the link we email them).
+      function forMe() {
+        return isAccount() && request.auth.token.email_verified == true
+          && request.auth.token.email == resource.data.partnerEmail;
+      }
+      allow read: if isOwner() || adminOf(resource.data.shop) || forMe();
+      allow create: if isOwner()
+        && n().keys().hasOnly(['shop', 'title', 'version', 'body', 'hash', 'partnerEmail', 'ownerName', 'createdAt', 'createdBy', 'status', 'signed', 'counter'])
+        && n().keys().hasAll(['shop', 'title', 'version', 'body', 'hash', 'partnerEmail', 'ownerName', 'createdAt', 'createdBy', 'status', 'signed', 'counter'])
+        && exists(/databases/$(database)/documents/shops/$(n().shop))
+        && n().title is string && n().title.size() >= 1 && n().title.size() <= 120
+        && n().version is string && n().version.size() <= 20
+        && n().body is string && n().body.size() >= 100 && n().body.size() <= 60000
+        && n().hash is string && n().hash.matches('^[0-9a-f]{64}$')
+        && n().partnerEmail is string && n().partnerEmail.size() >= 3 && n().partnerEmail.size() <= 120 && n().partnerEmail == n().partnerEmail.lower()
+        && n().ownerName is string && n().ownerName.size() >= 2 && n().ownerName.size() <= 80
+        && n().createdAt == request.time && n().createdBy == request.auth.uid
+        && n().status == 'sent' && n().signed == null && n().counter == null;
+      allow update: if
+        // The partner signs: the person whose email the agreement names (signed in with it, or
+        // already that shop's owner login), once,
+        // on the exact text they were shown.
+        ((adminOf(resource.data.shop) || forMe()) && resource.data.status == 'sent'
+          && request.auth.token.email == resource.data.partnerEmail
+          && changed().hasOnly(['signed', 'status']) && n().status == 'signed'
+          && n().signed.keys().hasOnly(['name', 'email', 'uid', 'at', 'hash'])
+          && n().signed.name is string && n().signed.name.size() >= 2 && n().signed.name.size() <= 80
+          && n().signed.email == request.auth.token.email && n().signed.uid == request.auth.uid
+          && n().signed.at == request.time && n().signed.hash == resource.data.hash)
+        // Then the owner countersigns, once.
+        || (isOwner() && resource.data.status == 'signed'
+          && changed().hasOnly(['counter', 'status']) && n().status == 'active'
+          && n().counter.keys().hasOnly(['name', 'uid', 'at'])
+          && n().counter.name is string && n().counter.name.size() >= 2 && n().counter.name.size() <= 80
+          && n().counter.uid == request.auth.uid && n().counter.at == request.time)
+        // An agreement nobody has signed yet can be withdrawn by the owner.
+        || (isOwner() && resource.data.status == 'sent' && changed().hasOnly(['status']) && n().status == 'withdrawn');
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
