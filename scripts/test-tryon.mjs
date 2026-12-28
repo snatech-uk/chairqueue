@@ -6,8 +6,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, editBoard, PHONE, LAPTOP } from './harness.mjs';
 
-const P = 'hampton-barbers';
-const DOCS = `http://127.0.0.1:8080/v1/projects/${P}/databases/(default)/documents`;
+import { P, url } from './where.mjs';
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const FN = `http://127.0.0.1:5001/${P}/europe-west2/tryOn`;
 const MONTH = new Date().toISOString().slice(0, 7);
@@ -36,9 +35,9 @@ const enc = (v) => typeof v === 'number' ? { integerValue: String(Math.round(v))
 const fields = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, enc(v)]));
 const dec = (v) => 'integerValue' in v ? Number(v.integerValue) : 'stringValue' in v ? v.stringValue : 'booleanValue' in v ? v.booleanValue
   : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, x]) => [k, dec(x)])) : null;
-const put = (path, o, headers = ADMIN) => fetch(`${DOCS}/${path}`, { method: 'PATCH', headers, body: JSON.stringify({ fields: fields(o) }) });
-const get = async (path, headers = ADMIN) => { const r = await fetch(`${DOCS}/${path}`, { headers }); const d = await r.json(); return { status: r.status, data: d.fields ? dec({ mapValue: { fields: d.fields } }) : null, raw: JSON.stringify(d) }; };
-const del = (path, headers = ADMIN) => fetch(`${DOCS}/${path}`, { method: 'DELETE', headers });
+const put = (path, o, headers = ADMIN) => fetch(url(path), { method: 'PATCH', headers, body: JSON.stringify({ fields: fields(o) }) });
+const get = async (path, headers = ADMIN) => { const r = await fetch(url(path), { headers }); const d = await r.json(); return { status: r.status, data: d.fields ? dec({ mapValue: { fields: d.fields } }) : null, raw: JSON.stringify(d) }; };
+const del = (path, headers = ADMIN) => fetch(url(path), { method: 'DELETE', headers });
 const as = (token) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
 const account = async (email) => { const a = await (await newAccount(email)).json(); return { uid: a.localId, token: a.idToken }; };
 const member = async (email, name = 'Sam') => { const a = await account(email); await put(`customers/${a.uid}`, { name, email, mobile: '07700900123', at: 1, seen: Date.now() }); return a; };
@@ -71,7 +70,6 @@ try {
 
   // ---------- setting up: an owner, and the shops ----------
   const owner = await account('owner@test.local');
-  await fetch(`${DOCS}/site?documentId=owner`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ fields: { uid: { stringValue: owner.uid } } }) });
   await put('shops/hampton-vale', shopDoc('Hampton Barbers', 1));
   await put('shops/kings', shopDoc('Kings Barbers', 1, 1));
   await put('shops/rivergate', shopDoc('Rivergate Barbers', 0));
@@ -309,11 +307,11 @@ try {
   await submit(Q, '[data-join-form]');
   await Q.waitForFunction(() => { const t = document.querySelector('[data-ticket]'); return t && !t.hidden; }, { timeout: 20000 });
   let named = null;
-  for (let i = 0; i < 20 && !named?.want; i++) { await sleep(400); const all = await (await fetch(`${DOCS}/boards/kings/names?pageSize=20`, { headers: ADMIN })).json(); named = (all.documents ?? []).map((d) => dec({ mapValue: { fields: d.fields } }))[0] ?? null; }
+  for (let i = 0; i < 20 && !named?.want; i++) { await sleep(400); const all = await (await fetch(`${url('boards/kings/names')}?pageSize=20`, { headers: ADMIN })).json(); named = (all.documents ?? []).map((d) => dec({ mapValue: { fields: d.fields } }))[0] ?? null; }
   ok(named?.name === 'Jo' && named?.want === 'French crop, mid fade', 'want: joining the queue passes the haircut to the shop with the first name', JSON.stringify(named));
 
   // The customer arrives; the barber's own screen shows what they want, before and after calling them.
-  const joId = Object.keys((await (await fetch(`${DOCS}/boards/kings`, { headers: ADMIN })).json()).fields.t.mapValue.fields)[0];
+  const joId = Object.keys((await (await fetch(url('boards/kings'), { headers: ADMIN })).json()).fields.t.mapValue.fields)[0];
   await editBoard({ [`t.\`${joId}\`.s`]: 'here', [`t.\`${joId}\`.arr`]: Date.now() }, 'kings');
   const B = await open(own, '/barber/?shop=kings&emulator', PHONE, 'barber');
   await B.waitForSelector('[data-me="b1"]', { timeout: 20000 });

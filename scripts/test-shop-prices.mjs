@@ -11,23 +11,21 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { launch, open, ok, report, sleep, txt, tap, setValue, waitText, signIn, newAccount, LAPTOP, PHONE } from './harness.mjs';
+import { seed as put, seedBusiness, seedPlatform, seedShop, seedStaff, seedSuper, shopIs, url } from './where.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.check', 'prices');
 await mkdir(OUT, { recursive: true });
-const DOCS = 'http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents';
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const enc = (v) => typeof v === 'number' ? { integerValue: String(v) } : { stringValue: String(v) };
-const put = (p, data) => fetch(`${DOCS}/${p}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, enc(v)])) }) });
-const json = async (p) => (await (await fetch(`${DOCS}/${p}`, { headers: ADMIN })).json()).fields?.json?.stringValue ?? '';
+const json = async (p) => (await (await fetch(url(p), { headers: ADMIN })).json()).fields?.json?.stringValue ?? '';
 const shot = (pg, name) => pg.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
 const now = Date.now();
 
 const uidOf = async (email) => (await (await newAccount(email)).json()).localId;
 const superUid = await uidOf('super@test.local');
-await put('site/owner', { uid: superUid });
-await put('shops/hampton-vale', { status: 'live', queue: 1, name: 'Hampton Barbers' });
-await put(`staff/${await uidOf('owner@shop.test')}`, { email: 'owner@shop.test', name: 'Ali', shop: 'hampton-vale', b: '', role: 'admin', at: now });
-await put(`staff/${await uidOf('desk@shop.test')}`, { email: 'desk@shop.test', name: 'Desk', shop: 'hampton-vale', b: '', role: 'desk', at: now });
+await seedPlatform(superUid);
+await seedStaff(await uidOf('owner@shop.test'), { email: 'owner@shop.test', name: 'Ali', shop: 'hampton-vale', b: '', role: 'admin', at: now });
+await seedStaff(await uidOf('desk@shop.test'), { email: 'desk@shop.test', name: 'Desk', shop: 'hampton-vale', b: '', role: 'desk', at: now });
 
 const waitFor = async (fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await sleep(300); } return false; };
 const browser = await launch();

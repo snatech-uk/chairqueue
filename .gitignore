@@ -57,3 +57,4 @@ dist-app/
 /shots/
 # made from rules/ by the tests and before a deploy
 rules/test.rules
+firebase.test-*.json

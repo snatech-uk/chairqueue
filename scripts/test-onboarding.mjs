@@ -3,13 +3,12 @@
 // makes them the shop owner, picks the shop's features, and makes it live.
 //   firebase emulators:exec --only auth,firestore --project hampton-barbers "node scripts/test-onboarding.mjs"
 import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, LAPTOP } from './harness.mjs';
+import { ADMIN, P, seedBusiness, seedSuper, shopIs, url } from './where.mjs';
 
-const DOCS = 'http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents';
 const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
-const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const dec = (v) => 'integerValue' in v ? Number(v.integerValue) : 'stringValue' in v ? v.stringValue : 'booleanValue' in v ? v.booleanValue : 'nullValue' in v ? null
   : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, x]) => [k, dec(x)])) : v;
-const read = async (path) => { const d = await (await fetch(`${DOCS}/${path}`, { headers: ADMIN })).json(); return d.fields ? dec({ mapValue: { fields: d.fields } }) : null; };
+const read = async (path) => { const d = await (await fetch(url(path), { headers: ADMIN })).json(); return d.fields ? dec({ mapValue: { fields: d.fields } }) : null; };
 const opened = (pg) => pg.waitForFunction(() => { const b = document.querySelector('[data-body]'); return b && !b.hidden; }, { timeout: 20000, polling: 300 }).then(() => true, () => false);
 
 // HB_SHOTS=folder saves pictures of Super admin along the way, to look at.
@@ -18,9 +17,10 @@ const browser = await launch();
 let code = 1;
 try {
   const made = await (await newAccount('owner@test.local')).json();
-  await fetch(`${DOCS}/site?documentId=owner`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ fields: { uid: { stringValue: made.localId } } }) });
   // Every shop belongs to a business: the partner's business is added first.
-  await fetch(`${DOCS}/businesses?documentId=fade-lab-ltd`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ fields: { name: { stringValue: 'Fade Lab Ltd' }, prices: { stringValue: 'shop' }, updatedAt: { integerValue: String(Date.now()) } } }) });
+  await seedSuper(made.localId, ['fade-lab-ltd']);
+  await seedBusiness('fade-lab-ltd', { name: 'Fade Lab Ltd' });
+  shopIs('fade-lab', 'fade-lab-ltd');
   const own = await browser.createBrowserContext();
   const S = await open(own, '/super/?emulator', LAPTOP, 'super');
   await signIn(S, '#su-signin');
@@ -70,7 +70,7 @@ try {
   const P = await open(partner, '/agreement/?emulator', LAPTOP, 'agreement-partner');
   await signIn(P, '#ag-signin', 'pat@test.local');
   ok(await waitText(P, '[data-account]', /Confirm your email/), 'partner: an email login is first asked to confirm its email', await txt(P, '[data-status]'));
-  await fetch(`${AUTH}/projects/hampton-barbers/accounts:update`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ localId: pat.localId, emailVerified: true }) });
+  await fetch(`${AUTH}/projects/demo-chairqueue/accounts:update`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ localId: pat.localId, emailVerified: true }) });
   await tap(P, '[data-recheck]');
   await P.waitForNavigation({ waitUntil: 'load', timeout: 15000 }).catch(() => {});
   await sleep(1500);
@@ -91,7 +91,7 @@ try {
   await shot(S, 'onboarding-2-make-owner');
   await tap(S, '[data-shop="fade-lab"] [data-make-owner]');
   ok(await waitText(S, '[data-shop="fade-lab"] [data-owners]', /Shop owner: Pat Owner/), 'onboarding: Pat is now the shop owner', await txt(S, '[data-shop="fade-lab"] [data-owners]'));
-  const staff = await read(`staff/${pat.localId}`);
+  const staff = await read(`@fade-lab-ltd/staff/${pat.localId}`);
   ok(staff?.role === 'admin' && staff?.shop === 'fade-lab' && staff?.agreement, 'onboarding: the login is the shop owner of Fade Lab, tied to the agreement', JSON.stringify(staff));
 
   // ---------- 5. features, offers, live ----------

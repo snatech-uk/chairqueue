@@ -40,7 +40,7 @@
     const s = document.createElement('script');
     s.src = 'chairqueue.js';
     s.dataset.shop = q.get('shop') || 'hampton-vale';
-    if (q.get('emulator')) s.dataset.emulator = q.get('emulator');
+    if (q.get('emulator')) { s.dataset.emulator = q.get('emulator'); s.dataset.project = 'demo-chairqueue'; }
     s.defer = true;
     document.body.append(s);
     document.querySelector('[data-snippet]').textContent = `<script src="https://chairqueue.com/embed/chairqueue.js" data-shop="${s.dataset.shop}" defer><\/script>\n\n<div data-cq="prices"></div>\n<div data-cq="wait"></div>\n<p data-cq="notice"></p>\n<div data-cq="dates"></div>`;

@@ -4,7 +4,7 @@
 export const P = 'demo-chairqueue';
 export const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
 export const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
-const bizOfShop = new Map([['hampton-vale', 'hampton-barbers'], ['kings', 'kings'], ['rivergate', 'rivergate']]);
+const bizOfShop = new Map([['hampton-vale', 'hampton-barbers'], ['kings', 'kings'], ['rivergate', 'kings']]);
 export const shopIs = (shop, biz) => bizOfShop.set(shop, biz);
 export const bizOf = (shop) => bizOfShop.get(shop) ?? 'hampton-barbers';
 const INSIDE = ['boards', 'menus', 'tryonShops', 'tickets'];
@@ -48,16 +48,17 @@ export async function seedStaff(uid, d) {
   await seed(`@${biz}/staff/${uid}`, d);
   await seed(`@/logins/${uid}`, { biz, shop: d.shop, role: d.role });
 }
-// The three shops the browser tests use, each under its own owner. Details stay as in site.ts.
+// The three shops the browser tests use: Hampton under one owner, Kings and Rivergate under another. Details stay as in site.ts.
 export const TEST_SHOPS = {
   'hampton-vale': { name: 'Hampton Barbers', area: 'Hampton Vale', place: '110 Four Chimneys Crescent, Hampton Vale, Peterborough PE7 8FH', phone: '01733 247848' },
   kings: { name: 'Kings Barbers', area: 'Orton', place: 'Orton, Peterborough' },
   rivergate: { name: 'Rivergate Barbers', area: 'Rivergate', place: 'Rivergate Shopping Centre, Peterborough' },
 };
 export async function seedPlatform(superUid, more = {}) {
-  await seedSuper(superUid, ['hampton-barbers', 'kings', 'rivergate']);
+  await seedSuper(superUid, ['hampton-barbers', 'kings']);
   for (const [shop, d] of Object.entries(TEST_SHOPS)) {
-    await seedBusiness(bizOf(shop), { name: d.name });
+    if ((await fetch(url(`shops/${shop}`), { headers: ADMIN })).ok) continue; // the test has set it up already
+    if (shop !== 'rivergate') await seedBusiness(bizOf(shop), { name: d.name });
     await seedShop(shop, bizOf(shop), { ...d, ...(more[shop] ?? {}) });
   }
 }

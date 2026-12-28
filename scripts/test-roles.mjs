@@ -7,14 +7,13 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, readBoard, PHONE, LAPTOP } from './harness.mjs';
+import { seed as put, seedBusiness, seedPlatform, seedShop, seedStaff, seedSuper, shopIs, url } from './where.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.check', 'roles');
 await mkdir(OUT, { recursive: true });
-const DOCS = 'http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents';
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const enc = (v) => typeof v === 'number' ? { integerValue: String(v) } : { stringValue: String(v) };
-const put = (p, data) => fetch(`${DOCS}/${p}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, enc(v)])) }) });
-const read = async (p) => { const d = await (await fetch(`${DOCS}/${p}`, { headers: ADMIN })).json(); return d.fields ?? null; };
+const read = async (p) => { const d = await (await fetch(url(p), { headers: ADMIN })).json(); return d.fields ?? null; };
 const shot = (pg, name) => pg.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
 // The site header names who is signed in and their role, on every page.
 const bar = (pg) => txt(pg, '[data-hd-me]');
@@ -23,10 +22,9 @@ const now = Date.now();
 // ---------- the people ----------
 const uidOf = async (email) => (await (await newAccount(email)).json()).localId;
 const superUid = await uidOf('super@test.local');
-await put('site/owner', { uid: superUid });
-await put('shops/hampton-vale', { status: 'live', queue: 1, loyalty: 6, offer: 10, tryOn: 0 });
+await seedPlatform(superUid, { 'hampton-vale': { loyalty: 6, offer: 10, tryOn: 0 } });
 const staff = { 'owner@shop.test': ['Ali', 'admin', ''], 'desk@shop.test': ['Desk', 'desk', ''], 'barber@shop.test': ['Jay', 'barber', 'b1'] };
-for (const [email, [name, role, b]] of Object.entries(staff)) await put(`staff/${await uidOf(email)}`, { email, name, shop: 'hampton-vale', b, role, at: now });
+for (const [email, [name, role, b]] of Object.entries(staff)) await seedStaff(await uidOf(email), { email, name, shop: 'hampton-vale', b, role, at: now });
 
 const browser = await launch();
 try {

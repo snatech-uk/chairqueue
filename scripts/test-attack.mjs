@@ -6,10 +6,10 @@
 import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, readBoard } from './harness.mjs';
 import { seedBusy } from './seed-busy.mjs';
 
-const { uid, DOCS, ADMIN } = await seedBusy();
+const { uid, url, ADMIN } = await seedBusy();
 const Q = '?emulator';
-const read = async (p) => (await (await fetch(`${DOCS}/${p}`, { headers: ADMIN })).json());
-const list = async (p) => (await (await fetch(`${DOCS}/${p}?pageSize=300`, { headers: ADMIN })).json()).documents ?? [];
+const read = async (p) => (await (await fetch(url(p), { headers: ADMIN })).json());
+const list = async (p) => (await (await fetch(`${url(p)}?pageSize=300`, { headers: ADMIN })).json()).documents ?? [];
 const visible = (pg, sel) => pg.$eval(sel, (e) => Boolean(e.offsetParent) && getComputedStyle(e).visibility !== 'hidden').catch(() => false);
 const path = (pg) => new URL(pg.url()).pathname;
 

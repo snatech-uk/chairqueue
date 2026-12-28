@@ -5,7 +5,7 @@
 import puppeteer from 'puppeteer-core';
 import { readFile, stat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { addLogin, renameBarber } from './harness.mjs';
+import { url, addLogin, renameBarber } from './harness.mjs';
 
 const DIST = path.resolve(process.env.HB_DIST ?? 'dist'), ORIGIN = 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
 const OUT = path.resolve(process.argv[2] ?? '.check');
@@ -69,7 +69,7 @@ const giveDetails = async (pg, name, mobile = '07700 900123') => {
   await setValue(pg, '[data-profile-form] input[name=mobile]', mobile);
   await submit(pg, '[data-profile-form]');
 };
-const readQueue = async () => { const d = await (await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/boards/hampton-vale', { headers: { Authorization: 'Bearer owner' } })).json(); return { seq: Number(d.fields?.seq?.integerValue ?? 0), online: d.fields?.online?.booleanValue }; };
+const readQueue = async () => { const d = await (await fetch(url('boards/hampton-vale'), { headers: { Authorization: 'Bearer owner' } })).json(); return { seq: Number(d.fields?.seq?.integerValue ?? 0), online: d.fields?.online?.booleanValue }; };
 const joinStep = (pg) => pg.waitForSelector('#join-dialog [data-step="join"]:not([hidden])', { timeout: 15000 });
 // Take a ticket: a new customer signs up on the way, a returning one goes straight through,
 // and on the demo queue (nobody signed in anywhere) a first name is all it takes.
@@ -91,7 +91,6 @@ const made = await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapi
   body: JSON.stringify({ email: 'owner@test.local', password: 'test-pass-1', returnSecureToken: true }),
 })).json();
 // The site's owner (the super admin), as on the real project.
-await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/site?documentId=owner', { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { uid: { stringValue: made.localId } } }) });
 
 try {
   // ---------- the queue desk: sign in, open the day, name a barber, add walk-ins ----------

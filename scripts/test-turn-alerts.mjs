@@ -18,7 +18,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { launch, open, sleep, tap, txt, waitText, editBoard, ok, report, errs, PHONE, ORIGIN, BASE, DIST, MIME } from './harness.mjs';
-import { shops, openDesk, signedInPhone, joinOnline, ticketId, customer, DOCS, ADMIN } from './video/setup.mjs';
+import { shops, openDesk, signedInPhone, joinOnline, ticketId, customer, url, ADMIN } from './video/setup.mjs';
 
 const ece = createRequire(import.meta.url)('../functions/node_modules/http_ece');
 const shotDir = process.argv[2];
@@ -57,7 +57,7 @@ await new Promise((r) => service.listen(5897, '127.0.0.1', r));
 const ENDPOINT = 'https://127.0.0.1:5897/send/sam';
 const waitFor = async (stage, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { const m = got.find((x) => x.stage === stage); if (m) return m; await sleep(250); } return null; };
 
-const alertDoc = async (uid) => { const r = await fetch(`${DOCS}/boards/hampton-vale/alerts/${uid}`, { headers: ADMIN }); return r.status === 200 ? (await r.json()).fields : null; };
+const alertDoc = async (uid) => { const r = await fetch(url(`boards/hampton-vale/alerts/${uid}`), { headers: ADMIN }); return r.status === 200 ? (await r.json()).fields : null; };
 const signInToken = async (email) => (await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'test-pass-1', returnSecureToken: true }) })).json()).idToken;
 const shot = async (pg, name) => { if (shotDir) await pg.screenshot({ path: `${shotDir}/alerts-${name}.png`, fullPage: true }); };
 
@@ -170,14 +170,14 @@ try {
   // ---- privacy: the address is Sam's alone, and goes when the ticket closes ----
   await customer('ali@test.local', 'Ali');
   const ali = await signInToken('ali@test.local');
-  const asAli = (method, body) => fetch(`${DOCS}/boards/hampton-vale/alerts/${sam}`, { method, headers: { Authorization: `Bearer ${ali}`, 'Content-Type': 'application/json' }, body });
+  const asAli = (method, body) => fetch(url(`boards/hampton-vale/alerts/${sam}`), { method, headers: { Authorization: `Bearer ${ali}`, 'Content-Type': 'application/json' }, body });
   ok((await asAli('GET')).status === 403, 'another customer cannot read Sam’s alert address');
   ok((await asAli('PATCH', JSON.stringify({ fields: { endpoint: { stringValue: 'https://evil.example/x' } } }))).status === 403, 'another customer cannot change it');
   const samToken = await signInToken('sam@test.local');
-  const own = await (await fetch(`${DOCS}/boards/hampton-vale/alerts/${sam}?updateMask.fieldPaths=sent`, { method: 'PATCH', headers: { Authorization: `Bearer ${samToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { sent: { arrayValue: {} } } }) })).status;
+  const own = await (await fetch(`${url(`boards/hampton-vale/alerts/${sam}`)}?updateMask.fieldPaths=sent`, { method: 'PATCH', headers: { Authorization: `Bearer ${samToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { sent: { arrayValue: {} } } }) })).status;
   ok(own === 403, 'Sam’s own phone cannot reset which alerts were sent', String(own));
   const aliUid = (await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:lookup?key=fake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: ali }) })).json()).users[0].localId;
-  const noTicket = await (await fetch(`${DOCS}/boards/hampton-vale/alerts/${aliUid}`, { method: 'PATCH', headers: { Authorization: `Bearer ${ali}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { endpoint: { stringValue: ENDPOINT }, p256dh: { stringValue: 'x' }, auth: { stringValue: 'y' }, day: { stringValue: '2026-12-05' }, at: { integerValue: '1' }, name: { stringValue: 'x' }, page: { stringValue: '/' } } }) })).status;
+  const noTicket = await (await fetch(url(`boards/hampton-vale/alerts/${aliUid}`), { method: 'PATCH', headers: { Authorization: `Bearer ${ali}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { endpoint: { stringValue: ENDPOINT }, p256dh: { stringValue: 'x' }, auth: { stringValue: 'y' }, day: { stringValue: '2026-12-05' }, at: { integerValue: '1' }, name: { stringValue: 'x' }, page: { stringValue: '/' } } }) })).status;
   ok(noTicket === 403, 'nobody without a ticket at the shop can save an alert address', String(noTicket));
 
   await tap(D, '[data-finish="b1"]');

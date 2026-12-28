@@ -11,6 +11,6 @@ if (AUTH && FS) {
   globalThis.fetch = (input, init) => realFetch(typeof input === 'string' ? swap(input) : input, init);
   const realGoto = Page.prototype.goto;
   Page.prototype.goto = function goto(url, options) {
-    return realGoto.call(this, String(url).replace(/([?&])emulator(?=&|#|$)/, `$1emulator=${AUTH}-${FS}${FN ? `-${FN}` : ''}`), options);
+    return realGoto.call(this, String(url).replace('emulator=8080', `emulator=${FS}`).replace(/([?&])emulator(?=&|#|$)/, `$1emulator=${AUTH}-${FS}${FN ? `-${FN}` : ''}`), options);
   };
 }

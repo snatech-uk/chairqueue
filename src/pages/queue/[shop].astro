@@ -12,7 +12,7 @@ export function getStaticPaths() { return [...shops, ...(APP ? [anyShop] : [])].
 interface Props { shop: Shop; }
 const { shop } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const others = listedShops.filter((s) => s.id !== shop.id); // other shops customers can go to
+const others = listedShops.filter((s) => s.id !== shop.id && s.biz === shop.biz); // the same owner's other shops, never another owner's
 // Quick picks for how far away an online customer is; "Other" takes any number of minutes up to 3 hours.
 const etas: [number, string][] = [[5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour']];
 const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.geo]));
@@ -203,7 +203,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
 <script>
   import { agoText, arrive, boardView, clockText, join, leave, londonDay, ord, placeOf, runLate, GRACE_MIN, MAX_LINE, QueueError, type Board, type BoardView } from '../../lib/board';
   import { signInHtml, wireSignIn } from '../../lib/signin';
-  import { knownShopIds, shopInfo, shopName } from '../../lib/shops';
+  import { bizOf, knownShopIds, shopInfo, shopName } from '../../lib/shops';
   import { TICKET_KEY, actLocal, esc, metresBetween, newId, onDeviceChange, pickBoard, read, setLocalName, write, type Mine } from '../../lib/store';
   import { fetchBoards } from '../../lib/boards';
   import { APP } from '../../lib/app';
@@ -361,9 +361,9 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   };
 
   const paintShops = (now: number, mins: number, pending: boolean, level = 0) => {
-    // Busy here, and another branch is open and at least ten minutes quicker: offer it.
+    // Busy here, and another branch of the same owner is open and at least ten minutes quicker: offer it.
     let best = '', bestMins = Infinity;
-    for (const s of shops) { if (s.id === shop) continue; const x = boardView(pick(s.id).board, now); if (pick(s.id).source === 'cloud' && x.minutes < bestMins) { best = s.id; bestMins = x.minutes; } }
+    for (const s of shops) { if (s.id === shop || bizOf(s.id) !== bizOf(shop)) continue; const x = boardView(pick(s.id).board, now); if (pick(s.id).source === 'cloud' && x.minutes < bestMins) { best = s.id; bestMins = x.minutes; } }
     const tip = $<HTMLAnchorElement>('[data-suggest]');
     const offer = !pending && !mine && level >= 3 && Boolean(best) && bestMins + 10 <= mins;
     tip.hidden = !offer;

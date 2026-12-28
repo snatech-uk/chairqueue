@@ -304,7 +304,7 @@ const HOLD = !import.meta.env?.PUBLIC_CQ_TEST_SHOPS;
 export const allShops: Shop[] = [
   { id: 'hampton-vale', biz: 'hampton-barbers', path: 'hampton-barbers', name: 'Hampton Barbers', area: 'Hampton Vale', place: '110 Four Chimneys Crescent, Hampton Vale, Peterborough PE7 8FH', phone: site.phone, hours: '', directionsUrl: site.directionsUrl, geo: [site.geo.lat, site.geo.lng], look: 'heritage', accent: '#d9b76e', website: 'https://hamptonbarbers.uk/' },
   { id: 'kings', biz: 'kings', path: 'kings-barbers', name: 'Kings Barbers', area: 'Orton', place: 'Orton, Peterborough', phone: '', hours: '', directionsUrl: '', geo: null, look: 'club', accent: '#e0a15f', onHold: HOLD },
-  { id: 'rivergate', biz: 'rivergate', path: 'rivergate-barbers', name: 'Rivergate Barbers', area: 'Rivergate', place: 'Rivergate Shopping Centre, Peterborough', phone: '', hours: '', directionsUrl: '', geo: null, look: 'street', accent: '#c8f542', onHold: HOLD },
+  { id: 'rivergate', biz: 'kings', path: 'rivergate-barbers', name: 'Rivergate Barbers', area: 'Rivergate', place: 'Rivergate Shopping Centre, Peterborough', phone: '', hours: '', directionsUrl: '', geo: null, look: 'street', accent: '#c8f542', onHold: HOLD },
 ];
 // Shops the super admin has added from the Super admin screen since. They are read from the
 // database when the site is built (see astro.config.mjs), so each gets its own queue page,

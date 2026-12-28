@@ -3,11 +3,12 @@
 import puppeteer from 'puppeteer-core';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { ADMIN, bizOf, P, seedPlatform, url } from './where.mjs';
 
 // HB_ORIGIN serves the site from a real address instead (the turn-alert test needs one that
 // counts as secure, such as http://127.0.0.1:4599, for the service worker).
 // HB_DIST tests another build: dist-app is the phone app's pages (npm run app:build).
-export const DIST = path.resolve(process.env.HB_DIST ?? 'dist'), ORIGIN = process.env.HB_ORIGIN ?? 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
+export const DIST = path.resolve(process.env.HB_DIST ?? 'dist-test'), ORIGIN = process.env.HB_ORIGIN ?? 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
 export const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.vtt': 'text/vtt' };
 export const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true };
 export const LAPTOP = { width: 1366, height: 900 };
@@ -24,7 +25,7 @@ export const launch = () => puppeteer.launch({
 // Results, and script errors seen on any page.
 export const res = [];
 export const errs = [];
-export const ok = (c, label, detail = '') => res.push(`${c ? 'PASS' : 'FAIL'}  ${label}${!c && detail ? ': ' + detail : ''}`);
+export const ok = (c, label, detail = '') => { res.push(`${c ? 'PASS' : 'FAIL'}  ${label}${!c && detail ? ': ' + detail : ''}`); if (process.env.HB_LIVE) console.log(res.at(-1)); };
 export const report = () => {
   ok(errs.length === 0, 'no script errors on any page', errs.join(' | ').slice(0, 400));
   console.log(res.join('\n'));
@@ -46,7 +47,7 @@ export async function open(ctx, p, vp, tag) {
     let f = path.join(DIST, decodeURIComponent(u.pathname).slice(BASE.length));
     if (u.pathname.endsWith('/')) f = path.join(f, 'index.html');
     // The phone app opens a shop it was not built with on its stand-in page, as the phones do.
-    if (process.env.HB_DIST) await stat(f).catch(() => { f = path.join(DIST, u.pathname.replace(/^\/(queue|try)\/[^/]+\/$/, '/$1/any-shop/index.html')); });
+    if (process.env.HB_DIST === 'dist-app') await stat(f).catch(() => { f = path.join(DIST, u.pathname.replace(/^\/(queue|try)\/[^/]+\/$/, '/$1/any-shop/index.html')); });
     try { await stat(f); req.respond({ status: 200, contentType: MIME[path.extname(f)] ?? 'application/octet-stream', body: await readFile(f) }); }
     catch { req.respond({ status: 404, body: '' }); }
   });
@@ -87,16 +88,21 @@ export async function joinAs(pg, name) {
 }
 
 // ---------- the emulators, with administrator access (this never touches the real project) ----------
-const P = 'hampton-barbers';
-const DOCS = `http://127.0.0.1:8080/v1/projects/${P}/databases/(default)/documents`;
-const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
-export const newAccount = (email, password = 'test-pass-1') => fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', {
+export { bizOf, P, url };
+// owner@test.local is the super admin: making it also makes the three test shops, each with its
+// owner's own database, as the real project has.
+export async function newAccount(email, password = 'test-pass-1') {
+  const r = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }),
-});
+  });
+  const { localId } = await r.clone().json();
+  if (email === 'owner@test.local' && localId) await seedPlatform(localId);
+  return r;
+}
 const dec = (v) => 'integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? v.doubleValue : 'stringValue' in v ? v.stringValue : 'booleanValue' in v ? v.booleanValue
   : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, x]) => [k, dec(x)])) : null;
 export async function readBoard(shop = 'hampton-vale') {
-  const d = await (await fetch(`${DOCS}/boards/${shop}`, { headers: ADMIN })).json();
+  const d = await (await fetch(url(`boards/${shop}`), { headers: ADMIN })).json();
   return d.fields ? dec({ mapValue: { fields: d.fields } }) : null;
 }
 // Changes single fields of a shop's queue, e.g. { 'day': '2026-01-01' } or { 't.`abc`.at': 123 }.
@@ -112,10 +118,10 @@ export function editBoard(changes, shop = 'hampton-vale') {
     });
   }
   const mask = Object.keys(changes).map((m) => `updateMask.fieldPaths=${encodeURIComponent(m)}`).join('&');
-  return fetch(`${DOCS}/boards/${shop}?${mask}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields }) });
+  return fetch(`${url(`boards/${shop}`)}?${mask}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields }) });
 }
 export async function countSales(shop = 'hampton-vale') {
-  const d = await (await fetch(`${DOCS}/boards/${shop}/sales?pageSize=300`, { headers: ADMIN })).json();
+  const d = await (await fetch(`${url(`boards/${shop}/sales`)}?pageSize=300`, { headers: ADMIN })).json();
   return (d.documents ?? []).length;
 }
 

@@ -43,7 +43,9 @@ function ownerDb(biz: string): Firestore {
   if (had) return had;
   fb();
   const db = getFirestore(getApps()[0], biz);
-  if (useEmulator()) connectFirestoreEmulator(db, '127.0.0.1', emulatorPorts().fs);
+  // Tests only: a browser allows six connections to one address, and each database holds two open.
+  // The real service has no such limit, so on the emulator every database gets an address of its own.
+  if (useEmulator()) connectFirestoreEmulator(db, `${biz}.localhost`, emulatorPorts().fs);
   owners.set(biz, db);
   return db;
 }

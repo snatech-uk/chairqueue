@@ -1,0 +1,548 @@
+rules_version = '2';
+// The rules of ONE SHOP OWNER'S database. Every shop owner (business) on ChairQueue has a Firestore
+// database of their own, named after the business, and each gets exactly these rules. It holds all
+// of that owner's shops, team, queues, takings, prices and the customers who use those shops, and
+// nothing of any other owner's. What belongs to ChairQueue itself (the list of businesses,
+// agreements, the default price list) is in the main database: rules/platform.rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function ownerPath() {
+      return /databases/$(database)/documents/site/owner;
+    }
+    // The super admin's record. The server puts a copy in each owner's database when it is made;
+    // nobody can write it from a browser. "The owner" (isOwner) below means the super admin.
+    // Real accounts only (email and password, Google, or Apple): an anonymous sign-in never counts.
+    // Customers have real accounts too, so an account alone gives no staff rights: those come
+    // from the owner record and the staff records below.
+    function isAccount() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider in ['password', 'google.com', 'apple.com'];
+    }
+    // A customer who has filled in their details (first name, email, mobile).
+    function isCustomer() {
+      return isAccount() && exists(/databases/$(database)/documents/customers/$(request.auth.uid));
+    }
+    // The super admin, or someone the super admin listed as an admin. Shop staff are NOT admins:
+    // a barber's or shop owner's login cannot change the public price list.
+    function isAdmin() {
+      return (isAccount()
+        && exists(ownerPath())
+        && (get(ownerPath()).data.uid == request.auth.uid
+            || request.auth.uid in get(ownerPath()).data.get('admins', [])));
+    }
+    // A staff login: an account the owner has added for a barber or for the shop tablet.
+    // It can run the queue and record sales. It cannot read takings, percentages or other logins.
+    function staffPath() {
+      return /databases/$(database)/documents/staff/$(request.auth.uid);
+    }
+    function isStaff() {
+      return isAccount() && exists(staffPath());
+    }
+    // Every staff login belongs to one shop. It can work that shop's queue and no other.
+    // A shop admin is a staff login with the role 'admin': it also sees that shop's takings,
+    // sets its barbers' percentages and manages its staff logins. The owner (the super admin)
+    // can do all of this at every shop.
+    // What a staff login may do at its shop. The shop owner (role 'admin', made by the super
+    // admin after the partner agreement) and co-admins ('coadmin', made by the shop) may do
+    // everything. Barbers and the front desk have fixed sets. Any other staff login ('staff')
+    // has exactly the permissions its shop chose for it:
+    //   queue    run the queue desk: walk-ins, calling, payments, stop/reopen
+    //   chair    a barber's own chair on the barber panel
+    //   reports  takings, reports and barbers' percentages (money)
+    //   team     add, change and remove barbers' and staff logins
+    //   settings the queue settings: minutes per cut, how busy we look, the message to customers
+    //   prices   the shop's own price list (categories, services, prices), special dates and notice
+    function myStaff() { return get(staffPath()).data; }
+    function permsOf(d) {
+      return d.role in ['admin', 'coadmin'] ? ['queue', 'chair', 'reports', 'team', 'settings', 'prices']
+        : d.role == 'barber' ? ['chair']
+        : d.role == 'desk' ? ['queue', 'settings']
+        : d.get('perms', []);
+    }
+    // Businesses: each shop owner's company, with one or more shops (branches). Everything a
+    // business has is sealed off from every other business: a staff login only ever reaches the
+    // shops of its own business. A shop from before businesses existed is a business of its own.
+    function bizOf(shop) { return shopData(shop).get('biz', shop); }
+    // The shops a staff login works at: its own shop; and every shop of its business for the shop
+    // owner, co-admins, and logins given all branches ('all').
+    function wholeBiz(d) { return d.role in ['admin', 'coadmin'] || d.get('all', false) == true; }
+    function covers(d, shop) { return d.shop == shop || (wholeBiz(d) && bizOf(shop) == bizOf(d.shop)); }
+    function staffCan(shop, p) { return isStaff() && covers(myStaff(), shop) && p in permsOf(myStaff()); }
+    // Works the shop's queue (the desk or a barber's chair). Every staff login has had this so
+    // far; a custom login needs the queue or chair permission.
+    function worksAt(shop) {
+      return isOwner() || staffCan(shop, 'queue') || staffCan(shop, 'chair');
+    }
+    // Sees the shop's money: takings, sales, percentages, loyalty list.
+    function runsShop(shop) {
+      return isOwner() || staffCan(shop, 'reports');
+    }
+
+    // The owner alone: the account that set the site up. Money (takings, percentages) is for
+    // the owner only; other staff logins can run the queue and record sales but not read them back.
+    function isOwner() {
+      return isAccount() && exists(ownerPath()) && get(ownerPath()).data.uid == request.auth.uid;
+    }
+
+    // This owner's shops: each has its record in /shops, written by the super admin.
+    function shopPath(shop) { return /databases/$(database)/documents/shops/$(shop); }
+    function isShop(shop) { return exists(shopPath(shop)); }
+    // A shop's switches, set by the super admin. A shop is 'setup' (being onboarded: staff can
+    // get ready, customers cannot join), 'live' or 'paused'. Shops from before had no status: live.
+    function shopData(shop) { return exists(shopPath(shop)) ? get(shopPath(shop)).data : {}; }
+    function shopLive(shop) { return shopData(shop).get('status', 'live') == 'live'; }
+    // The online queue (customers taking a number from their phone). Off = walk-ins at the desk only.
+    function onlineQueue(shop) { return shopLive(shop) && shopData(shop).get('queue', 1) != 0; }
+
+    // A published price list: the json list of categories and services, and the special dates
+    // and shop notice (visit). Sizes are capped so nobody can fill the database.
+    function validMenu() {
+      return request.resource.data.keys().hasOnly(['json', 'visit', 'updatedAt'])
+        && request.resource.data.json is string
+        && request.resource.data.json.size() < 20000
+        && request.resource.data.get('visit', '') is string
+        && request.resource.data.get('visit', '').size() < 12000;
+    }
+    // Every shop has its own price list. Anyone can read it (it goes on the shop's pages). The
+    // shop changes it (the shop owner, co-admins, and any login given the prices permission);
+    // the super admin can change any shop's.
+    match /menus/{shop} {
+      allow read: if true;
+      allow write: if isShop(shop) && (isAdmin() || staffCan(shop, 'prices')) && validMenu();
+    }
+    // Tickets from the first version of the online queue. Nothing new is written here any more
+    // (the queue now lives in /boards); what is already stored stays readable by its owner.
+    match /tickets/{id} {
+      allow create: if false;
+      allow get: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow update: if false;
+      allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
+    // The live queue: one board per shop. Everyone can read it, and it never holds a name:
+    // only ticket numbers, chairs, barbers' first names and times.
+    // Staff can change anything on it. A customer can do four things only, and only to the one
+    // ticket filed under their own account. Taking a number needs an account with details:
+    // take the next number, mark it arrived, extend it once ("running late"), or remove it.
+    match /boards/{shop} {
+      function before() { return resource.data; }
+      function after() { return request.resource.data; }
+      function me() { return request.auth.uid; }
+      function onlyMyTicket() {
+        return after().t.diff(before().t).affectedKeys().hasOnly([me()]) && after().updatedAt is int;
+      }
+      function validBoard() {
+        return after().keys().hasOnly(['v', 'day', 'online', 'seq', 'staff', 't', 'avg', 'obs', 'done', 'mode', 'note', 'call', 'updatedAt'])
+          && after().day is string && after().seq is int && after().online is bool
+          && after().t is map && after().t.size() <= 80
+          && after().staff is map && after().staff.size() <= 12
+          && after().note is string && after().note.size() <= 120
+          && after().updatedAt is int;
+      }
+      function joins() {
+        return isCustomer()
+          && before().online == true
+          && onlineQueue(shop)
+          && after().diff(before()).affectedKeys().hasOnly(['seq', 't', 'updatedAt'])
+          && after().seq == before().seq + 1
+          && onlyMyTicket()
+          && !(me() in before().t)
+          && before().t.size() < 40
+          && after().t[me()].keys().hasOnly(['n', 's', 'at', 'eta', 'src'])
+          && after().t[me()].keys().hasAll(['n', 's', 'at', 'eta', 'src'])
+          && after().t[me()].n == after().seq
+          && after().t[me()].s in ['way', 'here']
+          && after().t[me()].at is int
+          && after().t[me()].eta is int && after().t[me()].eta >= 0 && after().t[me()].eta <= 180
+          && after().t[me()].src in ['web', 'qr'];
+      }
+      function changesOwn() {
+        return after().diff(before()).affectedKeys().hasOnly(['t', 'updatedAt'])
+          && onlyMyTicket()
+          && me() in before().t && me() in after().t
+          && before().t[me()].s == 'way'
+          && after().t[me()].diff(before().t[me()]).affectedKeys().hasOnly(['s', 'arr', 'eta', 'late'])
+          && after().t[me()].s in ['way', 'here']
+          && after().t[me()].get('arr', 0) is int
+          && after().t[me()].eta is int
+          && ((after().t[me()].eta == before().t[me()].eta
+                && after().t[me()].get('late', 0) == before().t[me()].get('late', 0))
+              || (before().t[me()].get('late', 0) == 0 && after().t[me()].get('late', 0) == 1
+                && after().t[me()].eta > before().t[me()].eta && after().t[me()].eta <= 240));
+      }
+      function leaves() {
+        return after().diff(before()).affectedKeys().hasOnly(['t', 'updatedAt'])
+          && onlyMyTicket()
+          && me() in before().t && !(me() in after().t)
+          && before().t[me()].s in ['way', 'here'];
+      }
+      allow read: if true;
+      allow create: if worksAt(shop) && isShop(shop) && validBoard();
+      // The queue settings (minutes per cut, how busy we look, the message to customers) need
+      // the settings permission; everything else on the board is the queue's daily work.
+      function sameSettings() {
+        return after().get('avg', 0) == before().get('avg', 0) && after().get('mode', '') == before().get('mode', '') && after().get('note', '') == before().get('note', '');
+      }
+      allow update: if (worksAt(shop) && validBoard() && (sameSettings() || isOwner() || staffCan(shop, 'settings')))
+        || (request.auth != null && (joins() || changesOwn() || leaves()));
+      allow delete: if false;
+
+      // First names, kept apart from the public board. A visitor can see and remove only
+      // their own; staff can see them all. Removed when the cut is done.
+      match /names/{id} {
+        allow get: if request.auth != null && (request.auth.uid == id || worksAt(shop));
+        allow list: if worksAt(shop);
+        allow create, update: if request.auth != null && (request.auth.uid == id || worksAt(shop))
+          && request.resource.data.keys().hasOnly(['name', 'at', 'want'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 24
+          && request.resource.data.at is int
+          // The haircut the customer picked on the try-on page, for the barber to see.
+          && request.resource.data.get('want', '') is string
+          && request.resource.data.get('want', '').size() <= 80;
+        allow delete: if request.auth != null && (request.auth.uid == id || worksAt(shop));
+      }
+
+      // Sales: one record per finished cut (what they had, the price, cash or online, which
+      // barber). No payment is taken here; it is only written down. Staff can add a sale and
+      // correct their own within ten minutes. Only the owner can read them all, correct them
+      // later or cancel one, and a cancelled sale keeps its record. Nothing is ever deleted.
+      match /sales/{id} {
+        function sale() { return request.resource.data; }
+        function validSale() {
+          return sale().keys().hasOnly(['shop', 'day', 'at', 'ts', 'b', 'bn', 'chair', 'n', 'src', 'svc', 'price', 'pay', 'wait', 'mins', 'by', 'was', 'void', 'disc', 'free'])
+            && sale().shop == shop
+            && sale().day is string && sale().day.size() == 10
+            && sale().at is int
+            && sale().b is string && sale().b.size() <= 40
+            && sale().bn is string && sale().bn.size() <= 30
+            && sale().n is int && sale().chair is int
+            && sale().svc is string && sale().svc.size() >= 1 && sale().svc.size() <= 80
+            && sale().price is int && sale().price >= 0 && sale().price <= 100000
+            && sale().pay in ['cash', 'online', 'none']
+            && sale().wait is int && sale().mins is int
+            && (!('disc' in sale()) || (sale().disc is int && sale().disc >= 1 && sale().disc <= 50))
+            && (!('free' in sale()) || sale().free == true);
+        }
+        allow create: if worksAt(shop) && validSale()
+          && sale().by == request.auth.uid
+          && !('void' in sale()) && !('was' in sale())
+          && sale().ts == request.time; // stamped by the server, not by the phone's clock
+        allow get: if runsShop(shop) || (worksAt(shop) && resource.data.by == request.auth.uid);
+        // The owner and the shop's admin see every sale at the shop. A barber's own login can
+        // list that barber's own sales (to show "your takings today"), and nobody else's.
+        allow list: if runsShop(shop)
+          || (isStaff() && get(staffPath()).data.shop == shop && resource.data.b == get(staffPath()).data.b);
+        allow update: if validSale()
+          && ((runsShop(shop) && sale().diff(resource.data).affectedKeys().hasOnly(['svc', 'price', 'pay', 'was', 'void']))
+            || (worksAt(shop) && resource.data.by == request.auth.uid
+              && request.time < resource.data.ts + duration.value(10, 'm')
+              && !('void' in resource.data)
+              && sale().diff(resource.data).affectedKeys().hasOnly(['svc', 'price', 'pay', 'was'])));
+        allow delete: if false;
+      }
+
+      // Member discounts: one record per customer per shop, saying they have had their
+      // first-visit discount here. The shop's staff write it when the cut is paid for. It
+      // can never be changed or removed, so the discount cannot be claimed twice.
+      match /members/{uid} {
+        allow get: if request.auth != null && (request.auth.uid == uid || worksAt(shop));
+        allow list: if false;
+        allow create: if worksAt(shop)
+          && request.resource.data.keys().hasOnly(['at', 'pct'])
+          && request.resource.data.at is int
+          && request.resource.data.pct is int && request.resource.data.pct >= 1 && request.resource.data.pct <= 50
+          // Only while the super admin has the shop's member discount switched on.
+          && shopData(shop).get('offer', 0) > 0;
+        allow update, delete: if false;
+      }
+
+      // Loyalty card: a customer with an account joins the shop's scheme, and every paid haircut
+      // earns a stamp. With as many stamps as the shop asks for (shops/{shop}.loyalty, 0 = off),
+      // the next haircut is free. Only the customer can join, and only the shop's staff can
+      // stamp or redeem, one visit at a time; the numbers can only move the way a visit moves them.
+      // Kept for 24 months after the last visit; the customer can remove it at any time.
+      match /loyalty/{uid} {
+        function need() { return get(/databases/$(database)/documents/shops/$(shop)).data.get('loyalty', 0); }
+        function card() { return request.resource.data; }
+        function stale(ms) { return ms < request.time.toMillis() - 63072000000; }
+        function visitPath(id) { return /databases/$(database)/documents/boards/$(shop)/loyalty/$(uid)/visits/$(id); }
+        allow get: if request.auth != null && (request.auth.uid == uid || worksAt(shop));
+        // The owner and the shop's admin can list the shop's members (to see a customer's visits).
+        allow list: if runsShop(shop);
+        allow create: if isCustomer() && request.auth.uid == uid && need() > 0
+          && card().keys().hasOnly(['at', 'stamps', 'visits', 'free', 'last', 'lv'])
+          && card().keys().hasAll(['at', 'stamps', 'visits', 'free', 'last', 'lv'])
+          && card().at is int && card().last == card().at && card().lv == ''
+          && card().stamps == 0 && card().visits == 0 && card().free == 0;
+        allow update: if worksAt(shop) && need() > 0
+          && card().diff(resource.data).affectedKeys().hasOnly(['stamps', 'visits', 'free', 'last', 'lv'])
+          && card().last is int && card().last >= resource.data.last
+          // `lv` names the visit written in the same save: a new one, so every move has its visit.
+          && card().lv is string && card().lv.size() >= 1 && card().lv.size() <= 40
+          && !exists(visitPath(card().lv)) && existsAfter(visitPath(card().lv))
+          && card().visits == resource.data.visits + 1
+          && (
+            // A paid haircut: one more stamp.
+            (card().stamps == resource.data.stamps + 1 && card().stamps <= 100 && card().free == resource.data.free)
+            // A free haircut: the card had enough stamps, and that many are used up.
+            || (resource.data.stamps >= need() && card().stamps == resource.data.stamps - need() && card().free == resource.data.free + 1)
+          );
+        allow delete: if request.auth != null && (request.auth.uid == uid || (isOwner() && stale(resource.data.last)));
+
+        // Visit history: one record per visit (when, what they had, which barber, whether it
+        // was the free one). Written by staff in the same save as the stamp, so every visit
+        // matches one move of the card. The barber who wrote it can correct "what they had"
+        // for ten minutes, as with a sale.
+        match /visits/{id} {
+          function cardPath() { return /databases/$(database)/documents/boards/$(shop)/loyalty/$(uid); }
+          function v() { return request.resource.data; }
+          allow get, list: if request.auth != null && (request.auth.uid == uid || worksAt(shop));
+          allow create: if worksAt(shop)
+            && v().keys().hasOnly(['at', 'day', 'svc', 'bn', 'free', 'by'])
+            && v().keys().hasAll(['at', 'day', 'svc', 'bn', 'free', 'by'])
+            && v().at is int && v().at <= request.time.toMillis() + 300000
+            && v().day is string && v().day.size() == 10
+            && v().svc is string && v().svc.size() >= 1 && v().svc.size() <= 80
+            && v().bn is string && v().bn.size() <= 30
+            && v().by == request.auth.uid
+            && getAfter(cardPath()).data.visits == get(cardPath()).data.visits + 1
+            && v().free == (getAfter(cardPath()).data.free == get(cardPath()).data.free + 1);
+          allow update: if worksAt(shop) && resource.data.by == request.auth.uid
+            && request.time.toMillis() < resource.data.at + 600000
+            && v().diff(resource.data).affectedKeys().hasOnly(['svc'])
+            && v().svc is string && v().svc.size() >= 1 && v().svc.size() <= 80;
+          allow delete: if request.auth != null && (request.auth.uid == uid || (isOwner() && stale(resource.data.at)));
+        }
+      }
+
+      // Loyalty card by mobile number, so the desk can find the card of a walk-in who did not
+      // join the queue online. One record per card holder, named by their mobile number written
+      // the UK way (07…). Staff can open one record by its exact number but can never list them.
+      // Only the card holder writes it, and only under the mobile number on their own details.
+      match /loyaltyPhones/{key} {
+        function myMobile() { return get(/databases/$(database)/documents/customers/$(request.auth.uid)).data.mobile.replace('^[+]44', '0').replace('^0044', '0'); }
+        allow get: if worksAt(shop) || (request.auth != null && resource.data.uid == request.auth.uid);
+        // The owner only, to tidy up when a card unused for 24 months is removed.
+        allow list: if isOwner();
+        allow create: if isCustomer()
+          && request.resource.data.keys().hasOnly(['uid', 'at'])
+          && request.resource.data.uid == request.auth.uid && request.resource.data.at is int
+          && exists(/databases/$(database)/documents/boards/$(shop)/loyalty/$(request.auth.uid))
+          && key == myMobile();
+        allow update: if false;
+        allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isOwner());
+      }
+
+      // The owner's private settings for this shop, such as each barber's percentage.
+      match /private/{doc} {
+        allow read, write: if runsShop(shop);
+      }
+
+      // Turn alerts: the address the customer's phone gave for messages about their place.
+      // Only the customer holding a ticket here can save it, see it or remove it; staff never
+      // see it. The server (which sends the messages and notes which were sent) deletes it as
+      // soon as the ticket is over. "sent" and "ls" are the server's own: a phone can never change them.
+      match /alerts/{uid} {
+        function alert() { return request.resource.data; }
+        allow get, delete: if isAccount() && request.auth.uid == uid;
+        allow list: if false;
+        allow create, update: if isAccount() && request.auth.uid == uid
+          && uid in get(/databases/$(database)/documents/boards/$(shop)).data.t
+          && alert().keys().hasOnly(['endpoint', 'p256dh', 'auth', 'fcm', 'live', 'ls', 'day', 'at', 'name', 'page', 'sent', 'lead'])
+          // A browser's address (endpoint and its two keys), the phone app's (fcm), or both.
+          && ('endpoint' in alert() || 'fcm' in alert())
+          && (!('endpoint' in alert()) || (alert().endpoint is string && alert().endpoint.size() >= 12 && alert().endpoint.size() <= 800
+            && alert().endpoint.matches('https?://.*')
+            && alert().p256dh is string && alert().p256dh.size() <= 200
+            && alert().auth is string && alert().auth.size() <= 64))
+          && (!('fcm' in alert()) || (alert().fcm is string && alert().fcm.matches('^[A-Za-z0-9_:-]{20,1000}$')))
+          // The iPhone app's address for the queue place on the lock screen.
+          && (!('live' in alert()) || ('fcm' in alert() && alert().live is string && alert().live.matches('^[0-9a-fA-F]{16,1000}$')))
+          && alert().day is string && alert().day.size() == 10
+          && alert().at is int
+          && alert().name is string && alert().name.size() <= 60
+          && alert().page is string && alert().page.size() <= 160
+          // How many minutes before their turn the customer wants the first alert (1 to 180).
+          && (!('lead' in alert()) || (alert().lead is int && alert().lead >= 1 && alert().lead <= 180))
+          && (resource == null
+            ? !('sent' in alert()) && !('ls' in alert())
+            : alert().get('sent', []) == resource.data.get('sent', []) && alert().get('ls', '') == resource.data.get('ls', ''));
+      }
+    }
+
+    // A business (a shop owner's company). Its name is public (it goes on its shops' pages). Only
+    // the super admin renames it. `prices` is 'shared' when every shop of the
+    // business uses one price list, or 'shop' when each shop has its own.
+    match /businesses/{biz} {
+      allow read: if true;
+      allow create: if false; // made by the server, with the database itself
+      allow update: if isOwner() && biz == database
+        && request.resource.data.keys().hasOnly(['name', 'prices', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && request.resource.data.get('prices', 'shop') in ['shop', 'shared']
+        && request.resource.data.updatedAt is int;
+      allow delete: if false;
+    }
+    // The one price list a business uses at all its shops, when it chose shared prices. Changed by
+    // the super admin, or anyone at the business with the prices permission for all its branches.
+    match /bizMenus/{biz} {
+      allow read: if true;
+      allow write: if exists(/databases/$(database)/documents/businesses/$(biz))
+        && (isAdmin() || (isStaff() && wholeBiz(myStaff()) && bizOf(myStaff().shop) == biz && 'prices' in permsOf(myStaff())))
+        && validMenu();
+    }
+
+    // Who the super admin is (written by the server).
+    match /site/owner {
+      allow get: if request.auth != null && (resource == null || resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+
+    // Staff logins. Only the owner can add, change, list or remove them. A staff member can
+    // read their own record, which says which shop and barber profile the login belongs to.
+    match /staff/{uid} {
+      // Who may manage a login at a shop: the shop owner and co-admins (any login there except the
+      // shop owner's own), and a login with the team permission (barbers, the front desk and
+      // custom logins, giving no permission it does not have itself). Nobody at a shop can make,
+      // change or remove the shop owner (role 'admin'): only the super admin can, after the
+      // partner agreement. Nobody can change their own login.
+      function full(d) { return d.role in ['admin', 'coadmin']; }
+      function manages(d) {
+        return isStaff() && staffCan(d.shop, 'team')
+          && d.role in ['coadmin', 'barber', 'desk', 'staff']
+          // A login for all branches can only be given by someone who has all branches.
+          && (!wholeBiz(d) || wholeBiz(myStaff()))
+          && (full(myStaff())
+            || (d.role == 'staff' && d.get('perms', []).toSet().difference(permsOf(myStaff()).toSet()).size() == 0)
+            || (d.role != 'coadmin' && d.role != 'staff' && permsOf(d).toSet().difference(permsOf(myStaff()).toSet()).size() == 0));
+      }
+      function validStaff() {
+        return request.resource.data.keys().hasOnly(['email', 'name', 'shop', 'b', 'role', 'at', 'agreement', 'perms', 'biz', 'all'])
+          && request.resource.data.get('all', false) is bool
+          // The business is always the shop's own business: nobody can file a login under another.
+          && request.resource.data.get('biz', bizOf(request.resource.data.shop)) == bizOf(request.resource.data.shop)
+          && request.resource.data.email is string && request.resource.data.email.size() <= 120
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 30
+          && isShop(request.resource.data.shop)
+          && request.resource.data.b is string && request.resource.data.b.size() <= 40
+          && request.resource.data.role in ['admin', 'coadmin', 'barber', 'desk', 'staff']
+          && request.resource.data.get('perms', []) is list && request.resource.data.get('perms', []).size() <= 6
+          && request.resource.data.get('perms', []).toSet().difference(['queue', 'chair', 'reports', 'team', 'settings', 'prices'].toSet()).size() == 0
+          // A custom login has at least one permission, and only shop logins can be co-admins.
+          && (request.resource.data.role != 'staff' || request.resource.data.get('perms', []).size() >= 1)
+          && request.resource.data.at is int;
+      }
+      allow get: if request.auth != null && (request.auth.uid == uid || isOwner() || staffCan(resource.data.shop, 'team'));
+      // A shop's team (by shop), or the whole business's (by business, for the shop owner and co-admins).
+      allow list: if isOwner() || staffCan(resource.data.shop, 'team');
+      // A shop owner's login (role 'admin') is made only by the server, after they have signed their
+      // partner agreement and the super admin has countersigned it (functions/owners.js).
+      allow create: if uid != request.auth.uid && validStaff()
+        && ((isOwner() && request.resource.data.role != 'admin') || manages(request.resource.data));
+      allow update: if uid != request.auth.uid && validStaff()
+        && ((isOwner() && (request.resource.data.role != 'admin' || resource.data.role == 'admin'))
+          || (manages(resource.data) && manages(request.resource.data)));
+      allow delete: if uid != request.auth.uid && (isOwner() || manages(resource.data));
+
+      // Which of their business's shops this person is working at now. Each login writes only its
+      // own, and only for a shop it covers. It decides whose customers it may look up (below).
+      match /now/shop {
+        allow get, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if isStaff() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['shop', 'at'])
+          && request.resource.data.shop is string && isShop(request.resource.data.shop)
+          && request.resource.data.at is int
+          && covers(myStaff(), request.resource.data.shop);
+      }
+    }
+
+    // A customer's own details: first name, email and mobile, nothing else. Only the customer
+    // can write or delete them. Staff can open one customer's record (to ring someone who is
+    // in the queue) but can never list customers.
+    // Each shop's public details: its name, address, phone and opening hours. Everyone can
+    // read them. Only the owner (the super admin) can change them.
+    match /shops/{shop} {
+      allow read: if true;
+      // A new shop's id is its web address on ChairQueue (chairqueue.com/queue/<id>/), so it is
+      // short, lower case, letters, numbers and dashes, and it can never be renamed.
+      allow create, update: if isOwner()
+        && shop.size() >= 3 && shop.size() <= 30 && shop.matches('^[a-z0-9]+(-[a-z0-9]+)*$')
+        && request.resource.data.keys().hasOnly(['name', 'area', 'place', 'phone', 'hours', 'directionsUrl', 'website', 'offer', 'tryOn', 'tryCap', 'loyalty', 'status', 'queue', 'createdAt', 'updatedAt', 'biz', 'lat', 'lng'])
+        // Where the shop is on the map (optional), so customers' phones can check in on arrival.
+        && ('lat' in request.resource.data) == ('lng' in request.resource.data)
+        && request.resource.data.get('lat', 0) is number && request.resource.data.get('lat', 0) >= -90 && request.resource.data.get('lat', 0) <= 90
+        && request.resource.data.get('lng', 0) is number && request.resource.data.get('lng', 0) >= -180 && request.resource.data.get('lng', 0) <= 180
+        // Only this owner's shops can be in this owner's database.
+        && request.resource.data.get('biz', '') == database
+        // Being set up, live, or paused; and whether customers can join the queue from their phone.
+        && request.resource.data.get('status', 'live') in ['setup', 'live', 'paused']
+        && request.resource.data.get('queue', 1) in [0, 1]
+        && request.resource.data.get('area', '') is string && request.resource.data.get('area', '').size() <= 40
+        && request.resource.data.get('website', '') is string && request.resource.data.get('website', '').size() <= 200
+        && request.resource.data.get('createdAt', 0) is int
+        // Haircut try-on: free tries per member each month (0 = switched off), and the most
+        // pictures the shop can make in a month.
+        && request.resource.data.get('tryOn', 0) is int && request.resource.data.get('tryOn', 0) >= 0 && request.resource.data.get('tryOn', 0) <= 20
+        && request.resource.data.get('tryCap', 0) is int && request.resource.data.get('tryCap', 0) >= 0 && request.resource.data.get('tryCap', 0) <= 5000
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 40
+        && request.resource.data.place is string && request.resource.data.place.size() <= 160
+        && request.resource.data.phone is string && request.resource.data.phone.size() <= 24
+        && request.resource.data.hours is string && request.resource.data.hours.size() <= 200
+        && request.resource.data.directionsUrl is string && request.resource.data.directionsUrl.size() <= 300
+        && request.resource.data.get('offer', 0) is int && request.resource.data.get('offer', 0) >= 0 && request.resource.data.get('offer', 0) <= 50
+        // Loyalty card: paid haircuts needed for a free one (0 = no loyalty card at this shop).
+        && request.resource.data.get('loyalty', 0) is int && (request.resource.data.get('loyalty', 0) == 0
+          || (request.resource.data.get('loyalty', 0) >= 2 && request.resource.data.get('loyalty', 0) <= 20))
+        && request.resource.data.updatedAt is int;
+      allow delete: if false;
+    }
+
+    // The customers of this owner's shops: a copy of their details, made by the customer's own
+    // phone the first time they join a queue or a loyalty card here. Their ChairQueue account's own
+    // record is in the main database, which no shop can open.
+    match /customers/{uid} {
+      // Kept for 24 months after the customer last signed in, then removed. The owner's queue
+      // desk does the removing, and may see and delete only records that are past that date.
+      function expired() { return resource.data.seen < request.time.toMillis() - 63072000000; }
+      // Staff can open one customer's record (to ring them, or to name a loyalty card) only when
+      // that customer is in their own shop's queue today or holds a loyalty card there.
+      function boardOf(shop) { return /databases/$(database)/documents/boards/$(shop); }
+      // The shop they are working at now: their own, or the branch of their business they noted
+      // in staff/{uid}/now/shop (checked again here, in case their access has changed since).
+      function nowPath() { return /databases/$(database)/documents/staff/$(request.auth.uid)/now/shop; }
+      function workShop() { return exists(nowPath()) ? get(nowPath()).data.shop : myStaff().shop; }
+      // Written with as few look-ups as possible: the database allows ten for one request.
+      function bizNow(shop) { return get(shopPath(shop)).data.get('biz', shop); }
+      function servedAt(d, shop) {
+        return ('queue' in permsOf(d) || 'chair' in permsOf(d))
+          && (d.shop == shop || (wholeBiz(d) && bizNow(shop) == bizNow(d.shop)))
+          && (uid in get(boardOf(shop)).data.t
+            || exists(/databases/$(database)/documents/boards/$(shop)/loyalty/$(uid)));
+      }
+      function servedHere() { return isStaff() && servedAt(myStaff(), workShop()); }
+      allow get: if request.auth != null && (request.auth.uid == uid || isOwner() || servedHere()
+        || (isAccount() && exists(ownerPath()) && request.auth.uid in get(ownerPath()).data.get('admins', [])));
+      allow list: if isOwner() && expired();
+      allow create, update: if isAccount() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'email', 'mobile', 'at', 'seen'])
+        && request.resource.data.keys().hasAll(['name', 'email', 'mobile', 'at', 'seen'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 24
+        && request.resource.data.email is string && request.resource.data.email == request.auth.token.email
+        && request.resource.data.mobile is string && request.resource.data.mobile.matches('^[+]?[0-9]{9,15}$')
+        && request.resource.data.at is int && request.resource.data.seen is int;
+      allow delete: if request.auth != null && (request.auth.uid == uid || (isOwner() && expired()));
+    }
+
+    // How many try-on pictures each shop has made each month: the owner and that shop's admin.
+    match /tryonShops/{shop}/months/{month} {
+      allow read: if runsShop(shop);
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
