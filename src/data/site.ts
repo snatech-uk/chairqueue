@@ -34,7 +34,7 @@ export const fmt = (t: string) => {
 };
 
 // Suggested prices based on typical Peterborough barber prices in late 2026. The owner must confirm them.
-export type Item = { name: string; price: string; note: string };
+export type Item = { name: string; price: string; note?: string };
 export type Category = { name: string; items: Item[] };
 export const menu: Category[] = [
   { name: 'Cuts', items: [

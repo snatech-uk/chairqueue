@@ -203,7 +203,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
 <script>
   import { agoText, arrive, boardView, clockText, join, leave, londonDay, ord, placeOf, runLate, GRACE_MIN, MAX_LINE, QueueError, type Board, type BoardView } from '../../lib/board';
   import { signInHtml, wireSignIn } from '../../lib/signin';
-  import { bizOf, knownShopIds, shopInfo, shopName } from '../../lib/shops';
+  import { bizOf, knownShopIds, shopInfo, shopName, shopsOfBiz } from '../../lib/shops';
   import { TICKET_KEY, actLocal, esc, metresBetween, newId, onDeviceChange, pickBoard, read, setLocalName, write, type Mine } from '../../lib/store';
   import { fetchBoards } from '../../lib/boards';
   import { APP } from '../../lib/app';
@@ -647,7 +647,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
       a.onAccount(async (x) => {
         acct = x; acctKnown = true; profile = null; profileKnown = !x; editing = false;
         showStep();
-        if (x) { try { profile = await a.loadProfile(); if (profile) profile = await a.noteSeen(profile).catch(() => profile); } catch { /* treated as not filled in yet */ } if (acct?.uid === x.uid) { profileKnown = true; adopt(); } usedOffer = await a.memberUsed(shop, x.uid).catch(() => null); loyalCard = shopInfo(shop).loyalty ? await a.loadCard(shop, x.uid).catch(() => null) : null; } else { usedOffer = null; loyalCard = undefined; }
+        if (x) { try { profile = await a.loadProfile(); if (profile) profile = await a.noteSeen(profile).catch(() => profile); } catch { /* treated as not filled in yet */ } if (acct?.uid === x.uid) { profileKnown = true; if (profile?.biz.some((b) => b !== bizOf(shop))) await refresh(); else adopt(); } usedOffer = await a.memberUsed(shop, x.uid).catch(() => null); loyalCard = shopInfo(shop).loyalty ? await a.loadCard(shop, x.uid).catch(() => null) : null; } else { usedOffer = null; loyalCard = undefined; }
         showStep();
         render();
       });
@@ -800,8 +800,11 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
 
   // ---- keeping up to date ----
   render();
+  // This shop's owner's queues, and those of any owner whose shops this customer has used: a ticket
+  // held at one of those is found here, so nobody ends up with two.
+  const around = () => [...new Set([shop, ...(mine ? [mine.shop] : []), ...(profile?.biz ?? []).flatMap(shopsOfBiz)])];
   const refresh = async () => {
-    const got = await fetchBoards([shop]);
+    const got = await fetchBoards(around());
     if (got) for (const [k, b] of Object.entries(got)) if (!cloud[k] || b.updatedAt >= cloud[k].updatedAt) cloud = { ...cloud, [k]: b };
     loaded = true;
     adopt();

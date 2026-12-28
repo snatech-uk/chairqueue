@@ -975,6 +975,11 @@ main.rp > .rp__body > h1, main.rp h1 { font-weight: 800; letter-spacing: -.035em
   [data-desk] .u-chair.is-free .u-chair__num, [data-desk] .u-chair.is-break .u-chair__num { font-size: 2rem; }
 }
 
+/* A narrow computer window: chairs and queue share the width, so a queue row takes two lines (one line cut names to a letter). */
+@media (min-width: 1000px) and (max-width: 1099px) {
+  [data-desk] .u-row { grid-template-columns: 3rem minmax(0, 1fr) auto; grid-template-areas: 'n who eta' 'n tags act'; gap: .3rem .8rem; }
+}
+
 /* ===== Customer queue page: the ticket (or the wait) always comes first, offers after it ===== */
 .u-queue__main > [data-ticket], .u-queue__main > [data-wait] { order: -1; }
 @media (min-width: 960px) {

@@ -38,7 +38,7 @@ const ROLES = {
 };
 const KIOSK = [['/board/hampton-vale/', [[1920, 1080], [1366, 768], [1280, 720], [3840, 2160], [1080, 1920]]], ['/poster/hampton-vale/', [[794, 1123], [390, 844]]]];
 
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--mute-audio', '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests'], protocolTimeout: 90000 });
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox', '--mute-audio', '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests'], protocolTimeout: 90000 });
 const serve = async (page, errs, tag) => {
   page.on('pageerror', (e) => errs.push(`${tag} ${page.url()}: ${e.message} @ ${(e.stack||'').split('\n').slice(1,3).join(' ')}`));
   page.on('dialog', (d) => d.dismiss());

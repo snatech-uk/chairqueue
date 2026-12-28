@@ -22,8 +22,8 @@ import { shops, openDesk, signedInPhone, joinOnline, ticketId, customer, url, AD
 
 const ece = createRequire(import.meta.url)('../functions/node_modules/http_ece');
 const shotDir = process.argv[2];
-const url = new URL(ORIGIN);
-if (url.hostname !== '127.0.0.1') throw new Error('Run with HB_ORIGIN=http://127.0.0.1:4599: the service worker needs a secure address.');
+const here = new URL(ORIGIN);
+if (here.hostname !== '127.0.0.1') throw new Error('Run with HB_ORIGIN=http://127.0.0.1:4599: the service worker needs a secure address.');
 
 // ---- the site, served from a real address (the service worker script is fetched from here) ----
 const site = http.createServer(async (req, res) => {
@@ -33,7 +33,7 @@ const site = http.createServer(async (req, res) => {
   try { await stat(f); res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] ?? 'application/octet-stream' }); res.end(await readFile(f)); }
   catch { res.writeHead(404); res.end(); }
 });
-await new Promise((r) => site.listen(Number(url.port), '127.0.0.1', r));
+await new Promise((r) => site.listen(Number(here.port), '127.0.0.1', r));
 
 // ---- a stand-in for the phone maker's message service ----
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'cq-push-'));
@@ -59,6 +59,8 @@ const waitFor = async (stage, ms = 20000) => { const t = Date.now(); while (Date
 
 const alertDoc = async (uid) => { const r = await fetch(url(`boards/hampton-vale/alerts/${uid}`), { headers: ADMIN }); return r.status === 200 ? (await r.json()).fields : null; };
 const signInToken = async (email) => (await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'test-pass-1', returnSecureToken: true }) })).json()).idToken;
+// The phone that changes the queue tells the server, as the site does.
+const change = async (fields) => { await editBoard(fields); await fetch('http://127.0.0.1:5001/demo-chairqueue/europe-west2/queueMoved', { method: 'POST', headers: { Authorization: `Bearer ${await signInToken('sam@test.local')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ data: { shop: 'hampton-vale' } }) }); };
 const shot = async (pg, name) => { if (shotDir) await pg.screenshot({ path: `${shotDir}/alerts-${name}.png`, fullPage: true }); };
 
 const browser = await launch();
@@ -120,13 +122,13 @@ try {
 
   // ---- about 20 minutes ----
   // Cuts are quick today: the shop's usual cut time drops, and the wait with it.
-  await editBoard({ avg: 10, updatedAt: Date.now() });
+  await change({ avg: 10, updatedAt: Date.now() });
   const m20 = await waitFor('m20');
   ok(m20 && /^About (20|15) minutes to go at Hampton Barbers$/.test(m20.title) && /^Number 7: You’re 4th in line\. Start making your way soon\.$/.test(m20.body), 'about 20 minutes to go: sent, with the number and the place', JSON.stringify(m20 ?? got));
   ok(m20?.signed && m20?.urgency === 'high' && m20?.url === `${BASE}/queue/hampton-vale/` && m20?.tag === 'cq-turn', 'the message is signed, urgent, and opens the ticket', JSON.stringify(m20));
 
   // ---- about 10 minutes ----
-  await editBoard({ [`t.\`${sam}\`.s`]: 'here', [`t.\`${sam}\`.arr`]: Date.now(), avg: 5, updatedAt: Date.now() });
+  await change({ [`t.\`${sam}\`.s`]: 'here', [`t.\`${sam}\`.arr`]: Date.now(), avg: 5, updatedAt: Date.now() });
   const m10 = await waitFor('m10');
   ok(m10 && /^(About (5|10) minutes to go|Nearly your turn) at Hampton Barbers$/.test(m10.title) && /Please stay close\.$/.test(m10.body), 'about 10 minutes to go: sent', JSON.stringify(m10 ?? got));
 
@@ -208,7 +210,7 @@ try {
     await waitText(K, '[data-alerts]', /Turn alerts are on/, 15000);
     const kim = await ticketId(8);
     answer = 410; // the phone has turned alerts off in its settings
-    await editBoard({ avg: 5, updatedAt: Date.now() });
+    await change({ avg: 5, updatedAt: Date.now() });
     let forgotten = false;
     for (let i = 0; i < 60 && !forgotten; i++) { await sleep(250); forgotten = !(await alertDoc(kim)); }
     ok(forgotten, 'an alert address the phone has switched off is deleted');
