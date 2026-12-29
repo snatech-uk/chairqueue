@@ -1,6 +1,6 @@
 # Ask AI and Google reviews: setting up
 
-Both are built and switched off. Two switches decide whether a shop has one:
+Two switches decide whether a shop has one:
 
 1. **For ChairQueue as a whole**: a setting and a key, below. Until then the server functions are not deployed.
 2. **For each shop**: Super admin > Shops > the shop's card > Features, offers and details. Off by default.
@@ -14,7 +14,7 @@ file, a chat or an email.
    The model (`claude-opus-5-6`) needs the standard 30-day data retention; it does not run under zero retention.
 2. Make an API key there, then run `firebase functions:secrets:set ANTHROPIC_API_KEY --project chairqueue`
    and paste it when asked.
-3. Add `ASK_AI=1` to `functions/.env.chairqueue`.
+3. `ASK_AI=1` in `functions/.env.chairqueue` (already there; without it a deploy removes the function).
 4. Deploy: `node scripts/project/rules.mjs --account <google account> --write`, `npm run deploy:functions`, then `npm run deploy`.
 5. Switch it on for one shop and try it.
 
