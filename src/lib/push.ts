@@ -8,7 +8,7 @@ import { read, write } from './store';
 import { cleanLead, LEAD_DEFAULT } from './alerts';
 
 // The public half of the key the server signs alerts with (the private half is a server secret).
-export const VAPID_PUBLIC = 'BHVJyNo9txQvWLLndDpE2JVdAhMXHH5WGuuEw3KU0d_i8Xkg8nSiOw8LgUXAMiQe8V9a3C2j3LHQRO9Z9YHcF5U';
+export const VAPID_PUBLIC = 'BBH2f6ZZcayjKr1N15yGt3pTbzWcrS54lFFFHFs0-t9gwV717dmkzeRTus8nodybwenOmr-5Ujz7AqlfVLxVpbs';
 const ALERTS_KEY = 'hb-alerts-v1'; // the ticket this phone has turned alerts on for
 // In the phone app, alerts come through the phone itself rather than a browser. Whether the person
 // allows them is asked of the phone once, then kept here so pages can read it straight away.
