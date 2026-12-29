@@ -20,7 +20,8 @@ const step = async (what, fn) => { try { await fn(); } catch (e) { say('bad', `$
 await signIn();
 console.log(`${PROJECT}${write ? '' : '  (LOOKING ONLY: nothing is changed)'}\n`);
 
-const billing = await call('GET', `https://cloudbilling.googleapis.com/v1/projects/${PROJECT}/billingInfo`);
+const billing = await call('GET', `https://cloudbilling.googleapis.com/v1/projects/${PROJECT}/billingInfo`, undefined, null); // asked without naming the project: its own billing service is not needed for this
+if (!billing.ok) throw new Error(`could not read billing: ${billing.why}`);
 const paid = billing.body.billingEnabled === true;
 say(paid ? 'ok' : 'bad', paid ? 'billing is on' : 'billing is off: the databases per shop owner and the server functions need it');
 

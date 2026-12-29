@@ -91,7 +91,8 @@ if (move.length) {
   if (!EMU && move.some((u) => u.passwordHash) && !h?.algorithm) throw new Error('The old project did not say how passwords are scrambled. Logins not copied.');
   const KEEP = ['localId', 'email', 'emailVerified', 'displayName', 'photoUrl', 'disabled', 'passwordHash', 'salt', 'createdAt', 'lastLoginAt'];
   const r = await must('POST', `${AUTH}/v1/projects/${TO}/accounts:batchCreate`, {
-    users: move.map((u) => ({ ...Object.fromEntries(KEEP.filter((k) => u[k] !== undefined).map((k) => [k, u[k]])), providerUserInfo: (u.providerUserInfo ?? []).filter((x) => x.providerId !== 'password') })),
+    users: move.map((u) => ({ ...Object.fromEntries(KEEP.filter((k) => u[k] !== undefined).map((k) => [k, u[k]])), // Google's own number for the person (rawId) is what links the login; the address form of it is refused.
+      providerUserInfo: (u.providerUserInfo ?? []).filter((x) => x.providerId !== 'password').map(({ providerId, rawId, email, displayName, photoUrl }) => ({ providerId, rawId, ...(email ? { email } : {}), ...(displayName ? { displayName } : {}), ...(photoUrl ? { photoUrl } : {}) })) })),
     allowOverwrite: false, ...(h ? { hashAlgorithm: h.algorithm, signerKey: h.signerKey, saltSeparator: h.saltSeparator, rounds: h.rounds, memoryCost: h.memoryCost } : {}),
   }, TO);
   console.log(`logins: ${move.length - (r.error?.length ?? 0)} copied${r.error?.length ? `, ${r.error.length} refused: ${r.error.map((e) => e.message).join('; ').slice(0, 200)}` : ''}`);

@@ -21,7 +21,7 @@ import { planAlert, liveState, liveMoved } from './queue/alerts.js';
 
 const VAPID_PRIVATE = defineSecret('VAPID_PRIVATE');
 // The public half of the key pair; the website has the same one (src/lib/push.ts).
-const VAPID_PUBLIC = 'BHVJyNo9txQvWLLndDpE2JVdAhMXHH5WGuuEw3KU0d_i8Xkg8nSiOw8LgUXAMiQe8V9a3C2j3LHQRO9Z9YHcF5U';
+const VAPID_PUBLIC = 'BBH2f6ZZcayjKr1N15yGt3pTbzWcrS54lFFFHFs0-t9gwV717dmkzeRTus8nodybwenOmr-5Ujz7AqlfVLxVpbs';
 const EMULATOR = process.env.FUNCTIONS_EMULATOR === 'true';
 
 // Only the phone makers' own message services are ever contacted, never any other address.
