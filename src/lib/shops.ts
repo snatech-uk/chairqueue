@@ -7,13 +7,15 @@ import { docsUrl, read, write } from './store';
 // `offer` is the member discount on a customer's first visit to this shop, in percent (0 = none).
 // `tryOn` says whether haircut try-on is switched on at this shop (0 = off, anything else = on);
 // `tryCap` is the most pictures the shop can make in a month (0 = the usual limit).
+// `askAi` and `reviews` switch on Ask AI and Google reviews for the shop owner (0 = off, the default);
+// `askCap` is the most questions the shop can ask in a month (0 = the usual limit).
 // `loyalty` is how many paid haircuts earn a free one on the shop's loyalty card (0 = no loyalty card).
 // `status` is 'setup' (being onboarded), 'live' or 'paused'; `queue` is 1 while customers can
 // join the queue from their phone (0 = walk-ins at the desk only). Both are the super admin's.
 export type ShopStatus = 'setup' | 'live' | 'paused';
 // `biz` is the business (shop owner's company) the shop belongs to, and the name of the database
 // that holds everything about it.
-export type ShopInfo = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; loyalty: number; status: ShopStatus; queue: number; area: string; website: string; biz: string; geo?: [number, number] | null };
+export type ShopInfo = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; askAi: number; askCap: number; reviews: number; loyalty: number; status: ShopStatus; queue: number; area: string; website: string; biz: string; geo?: [number, number] | null };
 const KEY = 'hb-shops-v1';
 const FIELDS = ['name', 'place', 'phone', 'hours', 'directionsUrl'] as const;
 let saved: Record<string, Partial<ShopInfo>> = read<Record<string, Partial<ShopInfo>>>(KEY) ?? {};
@@ -44,7 +46,7 @@ export function shopInfo(id: string): ShopInfo {
   const o = saved[id] ?? {};
   const pick = (k: (typeof FIELDS)[number]) => (typeof o[k] === 'string' && (k !== 'name' || o[k]) ? o[k]! : d[k]);
   return {
-    name: pick('name'), place: pick('place'), phone: pick('phone'), hours: pick('hours'), directionsUrl: pick('directionsUrl'), offer: pct(o.offer), tryOn: upTo(o.tryOn, 20), tryCap: upTo(o.tryCap, 5000), loyalty: stampsOf(o.loyalty),
+    name: pick('name'), place: pick('place'), phone: pick('phone'), hours: pick('hours'), directionsUrl: pick('directionsUrl'), offer: pct(o.offer), tryOn: upTo(o.tryOn, 20), tryCap: upTo(o.tryCap, 5000), askAi: o.askAi ? 1 : 0, askCap: upTo(o.askCap, 5000), reviews: o.reviews ? 1 : 0, loyalty: stampsOf(o.loyalty),
     status: o.status ? statusOf(o.status) : (d.status ?? 'live'), queue: o.queue === 0 ? 0 : 1, area: typeof o.area === 'string' ? o.area : d.area, website: typeof o.website === 'string' ? o.website : '',
     biz: typeof o.biz === 'string' && o.biz ? o.biz : (d.id === id && d.biz) || id, geo: geoOf(o.geo) ?? (d.id === id ? d.geo : null),
   };
@@ -93,6 +95,8 @@ export async function loadShops(): Promise<boolean> {
       if (d.fields?.lat && d.fields?.lng) { const at = (k: string) => { const v = d.fields![k] as Record<string, unknown>; return Number(v.doubleValue ?? v.integerValue); }; o.geo = geoOf([at('lat'), at('lng')]); }
       if (d.fields?.biz) o.biz = dec(d.fields.biz).slice(0, 40);
       if (d.fields?.tryCap) o.tryCap = upTo((d.fields.tryCap as Record<string, unknown>).integerValue, 5000);
+      for (const k of ['askAi', 'reviews'] as const) if (d.fields?.[k]) o[k] = upTo((d.fields[k] as Record<string, unknown>).integerValue, 1);
+      if (d.fields?.askCap) o.askCap = upTo((d.fields.askCap as Record<string, unknown>).integerValue, 5000);
       next[d.name.split('/').pop()!] = o;
     }
     let names: Record<string, Business> = {};

@@ -16,7 +16,7 @@ ChairQueue has its own Firebase project, `chairqueue` (London). Nothing of it is
   (`site/template`), the list of shop owners (`businesses`) and shops (`shops`), `agreements`, which owner a staff
   login works for (`logins`), each customer's own account (`customers`), and try-on counts (`tryonUsers`).
 - **One database per shop owner**, named after the business id (Hampton Barbers: `hampton-barbers`): `shops`, `staff`,
-  `boards` (queue, takings, loyalty), `menus`, `bizMenus`, `tryonShops`, and a copy of the details of customers who
+  `boards` (queue, takings, loyalty), `menus`, `bizMenus`, `tryonShops`, `aiShops` and `gbpLinks` (docs/ask-ai.md), and a copy of the details of customers who
   have used one of their shops (made when the customer first joins there; the account's `biz` list notes who has one).
 
 The rules are `rules/platform.rules` and `rules/owner.rules`. An owner's staff are in that owner's database only, so

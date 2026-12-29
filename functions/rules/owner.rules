@@ -469,7 +469,7 @@ service cloud.firestore {
       // short, lower case, letters, numbers and dashes, and it can never be renamed.
       allow create, update: if isOwner()
         && shop.size() >= 3 && shop.size() <= 30 && shop.matches('^[a-z0-9]+(-[a-z0-9]+)*$')
-        && request.resource.data.keys().hasOnly(['name', 'area', 'place', 'phone', 'hours', 'directionsUrl', 'website', 'offer', 'tryOn', 'tryCap', 'loyalty', 'status', 'queue', 'createdAt', 'updatedAt', 'biz', 'lat', 'lng'])
+        && request.resource.data.keys().hasOnly(['name', 'area', 'place', 'phone', 'hours', 'directionsUrl', 'website', 'offer', 'tryOn', 'tryCap', 'askAi', 'askCap', 'reviews', 'loyalty', 'status', 'queue', 'createdAt', 'updatedAt', 'biz', 'lat', 'lng'])
         // Where the shop is on the map (optional), so customers' phones can check in on arrival.
         && ('lat' in request.resource.data) == ('lng' in request.resource.data)
         && request.resource.data.get('lat', 0) is number && request.resource.data.get('lat', 0) >= -90 && request.resource.data.get('lat', 0) <= 90
@@ -486,6 +486,11 @@ service cloud.firestore {
         // pictures the shop can make in a month.
         && request.resource.data.get('tryOn', 0) is int && request.resource.data.get('tryOn', 0) >= 0 && request.resource.data.get('tryOn', 0) <= 20
         && request.resource.data.get('tryCap', 0) is int && request.resource.data.get('tryCap', 0) >= 0 && request.resource.data.get('tryCap', 0) <= 5000
+        // Ask AI and Google reviews for the shop owner: off unless the super admin switches them on.
+        // askCap is the most questions the shop can ask in a month (0 = the usual limit).
+        && request.resource.data.get('askAi', 0) in [0, 1]
+        && request.resource.data.get('reviews', 0) in [0, 1]
+        && request.resource.data.get('askCap', 0) is int && request.resource.data.get('askCap', 0) >= 0 && request.resource.data.get('askCap', 0) <= 5000
         && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 40
         && request.resource.data.place is string && request.resource.data.place.size() <= 160
         && request.resource.data.phone is string && request.resource.data.phone.size() <= 24
@@ -538,6 +543,14 @@ service cloud.firestore {
     // How many try-on pictures each shop has made each month: the owner and that shop's admin.
     match /tryonShops/{shop}/months/{month} {
       allow read: if runsShop(shop);
+      allow write: if false;
+    }
+
+    // How many Ask AI questions each shop has asked each month and what they cost. No question or
+    // answer is ever stored. Only the server function writes it; only the super admin reads it.
+    // A shop's Google connection (gbpLinks) is for the server alone, so no rule opens it.
+    match /aiShops/{shop}/months/{month} {
+      allow read: if isOwner();
       allow write: if false;
     }
 

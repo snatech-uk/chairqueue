@@ -7,7 +7,7 @@ export const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'applicati
 const bizOfShop = new Map([['hampton-vale', 'hampton-barbers'], ['kings', 'kings'], ['rivergate', 'kings']]);
 export const shopIs = (shop, biz) => bizOfShop.set(shop, biz);
 export const bizOf = (shop) => bizOfShop.get(shop) ?? 'hampton-barbers';
-const INSIDE = ['boards', 'menus', 'tryonShops', 'tickets'];
+const INSIDE = ['boards', 'menus', 'tryonShops', 'tickets', 'aiShops', 'gbpLinks'];
 export function split(path) {
   const m = /^@([^/]*)\/(.*)$/.exec(path);
   if (m) return [m[1] || '(default)', m[2]];

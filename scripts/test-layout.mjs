@@ -31,10 +31,10 @@ const ROLES = {
   newcust: ['/account/'],
   barber: ['/barber/', '/admin/live/', '/admin/reports/'],
   desk: ['/admin/live/', '/admin/live/#settings', '/admin/reports/', '/super/'],
-  owner: ['/admin/live/', '/admin/live/#team', '/admin/live/#settings', '/admin/reports/', '/agreement/', '/barber/'],
+  owner: ['/admin/live/', '/admin/live/#team', '/admin/live/#settings', '/admin/reports/', '/admin/ask/', '/agreement/', '/barber/'],
   co: ['/admin/live/#team'],
   money: ['/admin/reports/', '/admin/live/'],
-  super: ['/super/', '/admin/live/', '/admin/reports/', '/admin/', '/agreement/'],
+  super: ['/super/', '/admin/live/', '/admin/reports/', '/admin/', '/admin/ask/', '/admin/reviews/', '/agreement/'],
 };
 const KIOSK = [['/board/hampton-vale/', [[1920, 1080], [1366, 768], [1280, 720], [3840, 2160], [1080, 1920]]], ['/poster/hampton-vale/', [[794, 1123], [390, 844]]]];
 

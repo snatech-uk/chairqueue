@@ -135,6 +135,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       const vals: Record<string, string> = {};
       form.querySelectorAll<HTMLInputElement>('input').forEach((el) => { vals[el.name] = String(v[el.name] ?? ''); });
       vals.tryOn = i.tryOn ? '1' : '0';
+      vals.askAi = i.askAi ? '1' : '0';
+      vals.reviews = i.reviews ? '1' : '0';
       vals.queue = i.queue ? '1' : '0';
       vals.status = i.status;
       trackerOf(id, form).load(vals); // kept as typed while there are unpublished changes
@@ -149,6 +151,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         ['Loyalty card', i.loyalty > 0, i.loyalty ? `On: ${i.loyalty} paid haircuts, then 1 free` : 'Off'],
         ['First-visit discount', i.offer > 0, i.offer ? `${i.offer}% off for members` : 'Off'],
         ['Haircut try-on', Boolean(i.tryOn), i.tryOn ? 'On' : 'Off'],
+        ['Ask AI', Boolean(i.askAi), i.askAi ? `On: ${i.askCap || 200} questions a month` : 'Off'],
+        ['Google reviews', Boolean(i.reviews), i.reviews ? 'On' : 'Off'],
       ];
       const fh = feats.map(([k, on, v]) => `<button type="button" class="u-feat${on ? ' is-on' : ''}" data-edit-feats><small>${k}</small><b>${esc(v)}</b></button>`).join('');
       const fe = $('[data-feats]', c);
@@ -191,7 +195,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       if (owners.length && !waiting) step(c, 'owner', true, `${owners.map((o) => o.name).join(', ')} can sign in and run the shop, and add its barbers.`);
       else if (waiting) step(c, 'owner', false, `${waiting.signed!.name} (${waiting.signed!.email}) signed. Make their login the shop owner: they then sign in with it and add their barbers.`, `<button type="button" class="u-btn u-btn--sm u-btn--primary" data-make-owner="${waiting.id}">Make ${esc(waiting.signed!.name)} the shop owner</button>`);
       else step(c, 'owner', false, 'After the agreement is signed by both.');
-      step(c, 'features', i.status === 'live', 'Choose them under “Features, offers and details” below: online queue, member discount, loyalty card, haircut try-on.');
+      step(c, 'features', i.status === 'live', 'Choose them under “Features, offers and details” below: online queue, member discount, loyalty card, haircut try-on, Ask AI, Google reviews.');
       if (i.status === 'live') step(c, 'live', true, 'Live. Customers can find the shop and join its queue.');
       else step(c, 'live', false, i.status === 'paused' ? 'Paused: hidden from customers.' : 'Customers can join this shop’s queue once it is live.', `<button type="button" class="u-btn u-btn--sm" data-go-live="${id}">Make this shop live</button>`);
     }
@@ -285,6 +289,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     const loadTryOn = async (only?: string) => {
       for (const id of only ? [only] : ids) {
         try { const n = await api.tryOnMade(id); say($('[data-try-usage]', card(id)), `This month so far: ${n} ${n === 1 ? 'picture' : 'pictures'}, about $${(n * PICTURE_USD).toFixed(2)}.`); }
+        catch { /* left empty */ }
+        try { const u = await api.askUsed(id); say($('[data-ask-usage]', card(id)), `This month so far: ${u.n} ${u.n === 1 ? 'question' : 'questions'}, about $${u.dollars.toFixed(2)}.`); }
         catch { /* left empty */ }
       }
     };
@@ -472,7 +478,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         await api.createShop(id, d, biz);
         // The new shop gets its own copy of the default price list, which it then changes as it likes.
         await api.saveShopMenu(id, (await fetchTemplate()).menu).catch(() => { /* it shows the template until it publishes its own */ });
-        const info: ShopInfo = { ...d, directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, loyalty: 0, status: 'setup', queue: 1, biz };
+        const info: ShopInfo = { ...d, directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, askAi: 0, askCap: 0, reviews: 0, loyalty: 0, status: 'setup', queue: 1, biz };
         rememberShop(id, info);
         addForm.reset();
         idTyped = false;
@@ -515,7 +521,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       // "52.53255, -0.27697", as Google Maps copies it.
       const at = str('geo').split(/[,\s]+/).filter(Boolean).map(Number);
       const geo = at.length === 2 && at.every(Number.isFinite) && Math.abs(at[0]) <= 90 && Math.abs(at[1]) <= 180 ? [at[0], at[1]] as [number, number] : null;
-      const d = { name: str('name'), area: str('area'), place: str('place'), phone: str('phone'), hours: str('hours'), directionsUrl: str('directionsUrl'), website: str('website'), geo, offer: num('offer'), tryOn: num('tryOn'), tryCap: num('tryCap'), loyalty: num('loyalty'), queue: num('queue') ? 1 : 0, status: (st === 'setup' || st === 'paused' ? st : 'live') as ShopInfo['status'] };
+      const d = { name: str('name'), area: str('area'), place: str('place'), phone: str('phone'), hours: str('hours'), directionsUrl: str('directionsUrl'), website: str('website'), geo, offer: num('offer'), tryOn: num('tryOn'), tryCap: num('tryCap'), askAi: num('askAi') ? 1 : 0, askCap: num('askCap'), reviews: num('reviews') ? 1 : 0, loyalty: num('loyalty'), queue: num('queue') ? 1 : 0, status: (st === 'setup' || st === 'paused' ? st : 'live') as ShopInfo['status'] };
       if (!d.name) return 'The shop needs a name.';
       if (d.directionsUrl && !/^https:\/\//.test(d.directionsUrl)) return 'The map link must start with https://';
       if (str('geo') && !geo) return 'The position on the map is two numbers with a comma, for example 52.53255, -0.27697.';
@@ -523,6 +529,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       if (d.offer < 0 || d.offer > 50) return 'The member discount must be between 0 and 50 percent.';
       if (d.loyalty !== 0 && (d.loyalty < 2 || d.loyalty > 20)) return 'The loyalty card needs between 2 and 20 haircuts, or 0 for none.';
       if (d.tryCap < 0 || d.tryCap > 5000) return 'The monthly limit must be between 0 and 5000 pictures.';
+      if (d.askCap < 0 || d.askCap > 5000) return 'The monthly limit for Ask AI must be between 0 and 5000 questions.';
       const was = shopInfo(id);
       if (d.status !== was.status && d.status !== 'live' && !confirm(d.status === 'paused' ? `Pause ${d.name}? Customers will not see it and cannot join its queue.` : `Put ${d.name} back to "being set up"? Customers cannot join its queue.`)) return 'Not published.';
       try { await api.saveShopDetails(id, d); rememberShop(id, { ...d, biz: was.biz }); return ''; }

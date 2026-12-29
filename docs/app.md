@@ -49,7 +49,7 @@ Then publish the website. `https://chairqueue.com/.well-known/apple-app-site-ass
 
 ## 4. Wallet cards (optional, off until set up)
 
-Put the settings in `functions/.env.chairqueue` and the keys in Firebase secrets, then deploy the functions.
+Put the settings in `functions/.env.chairqueue` (read by `functions/settings.js`) and the keys in Firebase secrets, then deploy the functions.
 
 - **Apple**: make a Pass Type ID and its certificate. `WALLET_APPLE=1`, `APPLE_TEAM_ID`, `APPLE_PASS_TYPE`, and
   `firebase functions:secrets:set APPLE_WALLET` with JSON `{"cert": …, "key": …, "wwdr": …}` (PEM text).
