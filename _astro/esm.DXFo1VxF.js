@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["_astro/web.D_sUvhEL.js","_astro/native.D1AF84Eq.js","_astro/app.DYhOLqXP.js","_astro/preload-helper.DygEbaNj.js"])))=>i.map(i=>d[i]);
+import{a as e}from"./native.D1AF84Eq.js";import{t}from"./preload-helper.DygEbaNj.js";var n=e(`Browser`,{web:()=>t(()=>import(`./web.D_sUvhEL.js`).then(e=>new e.BrowserWeb),__vite__mapDeps([0,1,2,3]))});export{n as Browser};

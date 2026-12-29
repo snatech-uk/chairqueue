@@ -1,0 +1,1 @@
+var e=!1,t=`https://chairqueue.com`,n=()=>location.origin;async function r(e,t){let n=document.createElement(`a`);n.href=URL.createObjectURL(t),n.download=e,n.click(),setTimeout(()=>URL.revokeObjectURL(n.href),5e3)}export{n as i,t as n,r,e as t};
