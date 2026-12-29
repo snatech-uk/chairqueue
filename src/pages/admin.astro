@@ -53,7 +53,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 <script>
   import { giveFile } from '../lib/app';
   import { menu as defaults, type Category } from '../data/site';
-  import { draftKey, fetchShopMenu, fetchTemplate, LEGACY_SHOP, TEMPLATE } from '../lib/menu';
+  import { draftKey, fetchShopMenu, fetchTemplate, TEMPLATE } from '../lib/menu';
   import { parseVisit, validOverride, type HoursOverride } from '../lib/visit';
   import * as cloud from '../lib/cloud';
   import { CONNECTED } from '../lib/store';
@@ -265,8 +265,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       else {
         if (sharedBiz) await cloud.saveBizMenu(sharedBiz, out);
         await cloud.saveShopMenu(shop, out, nextVisit);
-        // Hampton's own website may still read the list from before; keep it in step.
-        if (shop === LEGACY_SHOP) await cloud.saveLegacyMenu(out, nextVisit).catch(() => { /* the shop's own list is what ChairQueue uses */ });
       }
       try { localStorage.removeItem(draftKey(shop)); localStorage.removeItem(`hb-visit-v1:${shop}`); } catch { /* nothing stored */ }
       if (shop === target) {
@@ -329,7 +327,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     document.querySelector<HTMLElement>('[data-see]')!.hidden = isTemplate();
     drawAccount(); // the template has no special dates or notice
     status.textContent = 'Loading…';
-    let from: 'shop' | 'business' | 'legacy' | 'template' = 'shop';
+    let from: 'shop' | 'business' | 'template' = 'shop';
     let publishedTemplate = true;
     sharedBiz = '';
     if (isTemplate()) {

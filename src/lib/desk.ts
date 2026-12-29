@@ -4,6 +4,7 @@ import { expire, finish, londonDay, openToday, QueueError, type Board } from './
 import { cleanInput, saleFor, type Sale, type SaleInput } from './sales';
 import { read, write, CONNECTED, actLocal, localNames, localSales, newId, onDeviceChange, pickBoard, saveLocalSale, setDemoDevice, setLocalName } from './store';
 import * as cloud from './cloud';
+import { shopsFor } from './shops';
 
 const SAY: Record<string, string> = {
   busy: 'That barber has a customer in the chair.',
@@ -46,32 +47,31 @@ export function createDesk(shops: string[], onChange: () => void) {
     stops.forEach((stop) => stop());
     stops = [];
     ready.clear();
-    if (!email) return;
-    for (const shop of shops) {
+    if (!email || !role || role === 'none') return;
+    // The super admin's desk follows every shop; anyone else's only the shops they work at.
+    for (const shop of mine ? shops.filter((s) => shopsFor(mine!).includes(s)) : shops) {
       stops.push(cloud.watchBoard(shop, (b, live) => { boards[shop] = b; online[shop] = live; ready.add(shop); tidy(shop); onChange(); }));
       watchNames(shop);
     }
   };
-  // Names can only be read by the shop's own account. On a brand-new site that account is
-  // not recorded until its first save, so a refused read is tried again after the next save.
+  // Names can only be read by the shop's own team. A refused read is tried again after the next save.
   const watchNames = (shop: string) => {
     noNames.delete(shop);
     stops.push(cloud.watchNames(shop, (m) => { names[shop] = m; tidy(shop); onChange(); }, () => noNames.add(shop)));
   };
-  // Works out what this login is to the shop. It runs at sign-in, and again after the first
-  // save on a brand-new site, because that save is what makes the login the owner.
-  const checkRole = (announce: boolean) => {
+  // Works out what this login is to the shop, then follows the queues it works with.
+  const checkRole = () => {
     const e = email;
     cloud.whoAmI().then((who) => {
       if (email !== e) return;
       role = who.role;
       mine = who.staff;
+      if (role !== 'none') listen();
       // Once a day, the owner's desk clears out customer details that are past the 24-month limit.
       if (role === 'owner' && read<string>('hb-retention-day') !== londonDay(Date.now())) {
         Promise.all([cloud.removeExpiredCustomers(), cloud.removeExpiredCards(shops)]).then(() => write('hb-retention-day', londonDay(Date.now())), () => { /* tried again next time */ });
       }
-      if (announce && role === 'new') status = 'Signed in. The first change you save makes this login the owner.';
-      if (announce && role === 'none') status = 'This login has not been added to the shop yet. Ask the owner to add it on the queue desk.';
+      if (role === 'none') status = 'This login has not been added to the shop yet. Ask the owner to add it on the queue desk.';
       onChange();
     });
   };
@@ -81,9 +81,9 @@ export function createDesk(shops: string[], onChange: () => void) {
     mine = null;
     setDemoDevice(!e); // used without signing in, this device runs the demo queue
     status = e ? '' : 'Sign in to run the queue.';
-    listen();
+    listen(); // nothing is followed until it is known who this is
     onChange();
-    if (e) checkRole(true);
+    if (e) checkRole();
   });
   else setDemoDevice(true);
   onDeviceChange(onChange);
@@ -91,7 +91,7 @@ export function createDesk(shops: string[], onChange: () => void) {
   return {
     connected: CONNECTED,
     email: () => email,
-    // 'owner', 'staff' (a login the owner added), 'new' (a site nobody owns yet) or 'none'.
+    // 'owner', 'staff' (a login the owner added) or 'none'.
     role: () => role,
     me: () => mine,
     status: () => status,
@@ -116,7 +116,6 @@ export function createDesk(shops: string[], onChange: () => void) {
           say('Saving…');
           boards[shop] = await cloud.actStaff(shop, run);
           if (noNames.has(shop)) watchNames(shop);
-          if (role === 'new') checkRole(false);
           say(`Live for everyone ✓ ${stamp()}`);
         }
         else { say('Sign in first.'); return false; }

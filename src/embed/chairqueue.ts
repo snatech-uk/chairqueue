@@ -32,7 +32,7 @@ export type Feed = {
 
 const me = document.currentScript as HTMLScriptElement | null;
 const ORIGIN = (() => { try { return new URL(me?.src ?? location.href).origin; } catch { return 'https://chairqueue.com'; } })();
-const PROJECT = me?.dataset.project || 'hampton-barbers';
+const PROJECT = me?.dataset.project || 'chairqueue';
 // Local testing only: data-emulator="8080" reads the Firestore emulator instead of the real database.
 const HOST = me?.dataset.emulator ? `http://127.0.0.1:${me.dataset.emulator}` : 'https://firestore.googleapis.com';
 const QUEUE_BASE = me?.dataset.site || ORIGIN;
@@ -40,9 +40,11 @@ const QUEUE_BASE = me?.dataset.site || ORIGIN;
 type Val = { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; nullValue?: null; mapValue?: { fields?: Record<string, Val> }; arrayValue?: { values?: Val[] } };
 const dec = (v: Val): unknown => v.stringValue !== undefined ? v.stringValue : v.integerValue !== undefined ? Number(v.integerValue) : v.doubleValue !== undefined ? v.doubleValue
   : v.booleanValue !== undefined ? v.booleanValue : v.mapValue ? Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, x]) => [k, dec(x)])) : v.arrayValue ? (v.arrayValue.values ?? []).map(dec) : null;
-async function read(path: string): Promise<Record<string, unknown> | null> {
+// ChairQueue's list of shops is in its main database; everything about a shop is in its owner's own
+// database, named after the business.
+async function read(path: string, biz = '(default)'): Promise<Record<string, unknown> | null> {
   try {
-    const r = await fetch(`${HOST}/v1/projects/${PROJECT}/databases/(default)/documents/${path}`, { cache: 'no-store' });
+    const r = await fetch(`${HOST}/v1/projects/${PROJECT}/databases/${biz}/documents/${path}`, { cache: 'no-store' });
     if (!r.ok) return null;
     const j = await r.json();
     return dec({ mapValue: { fields: j.fields ?? {} } }) as Record<string, unknown>;
@@ -54,13 +56,12 @@ const visitOf = (json: unknown): { notice: string; overrides: Override[] } => { 
 // Everything the shop has published, as plain data.
 async function load(shop: string): Promise<Feed> {
   const id = encodeURIComponent(shop);
-  const [info, own, board] = await Promise.all([read(`shops/${id}`), read(`menus/${id}`), read(`boards/${id}`)]);
-  const bizId = String(info?.biz ?? shop);
-  const biz = await read(`businesses/${encodeURIComponent(bizId)}`);
+  const info = await read(`shops/${id}`);
+  const bizId = encodeURIComponent(String(info?.biz ?? shop));
+  const [own, board, biz] = await Promise.all([read(`menus/${id}`, bizId), read(`boards/${id}`, bizId), read(`businesses/${bizId}`, bizId)]);
   const shared = biz?.prices === 'shared';
-  let prices = shared ? list((await read(`bizMenus/${encodeURIComponent(bizId)}`))?.json) : [];
+  let prices = shared ? list((await read(`bizMenus/${bizId}`, bizId))?.json) : [];
   if (!prices.length) prices = list(own?.json);
-  if (!prices.length && shop === 'hampton-vale') prices = list((await read('site/menu'))?.json);
   if (!prices.length) prices = list((await read('site/template'))?.json);
   const visit = visitOf(own?.visit);
   const today = londonDay(Date.now());

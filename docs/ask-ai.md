@@ -5,17 +5,17 @@ Both are built and switched off. Two switches decide whether a shop has one:
 1. **For ChairQueue as a whole**: a setting and a key, below. Until then the server functions are not deployed.
 2. **For each shop**: Super admin > Shops > the shop's card > Features, offers and details. Off by default.
 
-Settings go in `functions/.env.hampton-barbers` (plain text, no keys). Keys go in Firebase secrets, never in a
+Settings go in `functions/.env.chairqueue` (plain text, no keys). Keys go in Firebase secrets, never in a
 file, a chat or an email.
 
 ## Ask AI
 
 1. Make an account for SNA Tech at https://platform.claude.com, add billing and set a monthly spending limit.
    The model (`claude-opus-5-6`) needs the standard 30-day data retention; it does not run under zero retention.
-2. Make an API key there, then run `firebase functions:secrets:set ANTHROPIC_API_KEY --project hampton-barbers`
+2. Make an API key there, then run `firebase functions:secrets:set ANTHROPIC_API_KEY --project chairqueue`
    and paste it when asked.
-3. Add `ASK_AI=1` to `functions/.env.hampton-barbers`.
-4. Deploy: `firebase deploy --only firestore,functions --project hampton-barbers`, then `npm run deploy`.
+3. Add `ASK_AI=1` to `functions/.env.chairqueue`.
+4. Deploy: `node scripts/project/rules.mjs --account <google account> --write`, `npm run deploy:functions`, then `npm run deploy`.
 5. Switch it on for one shop and try it.
 
 A shop can ask 200 questions a month unless its card says otherwise; the super admin's own limit is 1,000.
@@ -33,9 +33,9 @@ The shop's Google Business Profile must be verified and claimed first.
    Business APIs.
 3. Set up the consent screen (scope `https://www.googleapis.com/auth/business.manage`) and make an OAuth client of
    type "Web application" with the redirect address `https://chairqueue.com/admin/reviews/`, exactly.
-4. `firebase functions:secrets:set GOOGLE_REVIEWS --project hampton-barbers` with JSON
+4. `firebase functions:secrets:set GOOGLE_REVIEWS --project chairqueue` with JSON
    `{"client_id": "…", "client_secret": "…"}`.
-5. Add `REVIEWS_GOOGLE=1` to `functions/.env.hampton-barbers`, deploy the functions, and switch it on for a shop.
+5. Add `REVIEWS_GOOGLE=1` to `functions/.env.chairqueue`, deploy the functions, and switch it on for a shop.
 
 If Google does not let shop owners' accounts give this permission, the shop can add SNA Tech's Google account as a
 manager of its profile, and the super admin connects it from the Reviews screen.
@@ -46,9 +46,10 @@ Changing the client secret ends every shop's connection (it also locks the store
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `aiShops/{shop}/months/{YYYY-MM}` | how many questions, and their cost | the super admin |
-| `gbpLinks/{shop}` | Google's key for the profile, encrypted, and the profile's name | the server only |
-| `gbpStates/{hash}` | a connection being made, for ten minutes | the server only |
+| the shop owner's database, `aiShops/{shop}/months/{YYYY-MM}` | how many questions, and their cost | the super admin |
+| the shop owner's database, `gbpLinks/{shop}` | Google's key for the profile, encrypted, and the profile's name | the server only |
+| the main database, `aiShops/_super/months/{YYYY-MM}` | the super admin's own questions | the server only |
+| the main database, `gbpStates/{hash}` | a connection being made, for ten minutes | the server only |
 
 No question, answer, review or reply is stored.
 

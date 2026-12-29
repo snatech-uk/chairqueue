@@ -14,7 +14,7 @@ import path from 'node:path';
 
 const OUT = path.resolve(process.argv[2] ?? '.check', 'layout');
 await mkdir(OUT, { recursive: true });
-const DIST = path.resolve(process.env.HB_DIST ?? 'dist'), ORIGIN = process.env.HB_ORIGIN ?? 'http://127.0.0.1:4599';
+const DIST = path.resolve(process.env.HB_DIST ?? 'dist-test'), ORIGIN = process.env.HB_ORIGIN ?? 'http://127.0.0.1:4599';
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.vtt': 'text/vtt', '.mp4': 'video/mp4', '.json': 'application/json' };
 const WIDTHS = (process.env.LAYOUT_WIDTHS ?? '360,390,768,1024,1440,1920').split(',').map(Number);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,7 +38,7 @@ const ROLES = {
 };
 const KIOSK = [['/board/hampton-vale/', [[1920, 1080], [1366, 768], [1280, 720], [3840, 2160], [1080, 1920]]], ['/poster/hampton-vale/', [[794, 1123], [390, 844]]]];
 
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--mute-audio', '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests'], protocolTimeout: 90000 });
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox', '--mute-audio', '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests'], protocolTimeout: 90000 });
 const serve = async (page, errs, tag) => {
   page.on('pageerror', (e) => errs.push(`${tag} ${page.url()}: ${e.message} @ ${(e.stack||'').split('\n').slice(1,3).join(' ')}`));
   page.on('dialog', (d) => d.dismiss());

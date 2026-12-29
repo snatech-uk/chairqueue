@@ -152,7 +152,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 </Base>
 
 <script>
-  import { CONNECTED, fetchBoards } from '../../lib/store';
+  import { CONNECTED } from '../../lib/store';
+  import { fetchBoards } from '../../lib/boards';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { shopInfo, loadShops } from '../../lib/shops';
   import { APP, giveFile } from '../../lib/app';
@@ -341,7 +342,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     btn.disabled = true;
     let inQueue = false;
     try {
-      const boards = await fetchBoards();
+      const boards = await fetchBoards([shop]);
       inQueue = Boolean(boards?.[shop]?.t?.[acct!.uid]);
       if (inQueue) await api!.setName(shop, acct!.uid, profile!.name, choiceName(choice));
     } catch { inQueue = false; }

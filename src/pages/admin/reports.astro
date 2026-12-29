@@ -72,7 +72,8 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
   import { giveFile } from '../../lib/app';
   import { barberLabel, londonDay, type Board } from '../../lib/board';
   import { dayLabel, exampleSales, money, pctFor, period, setPct, shiftPeriod, summarize, toCsv, type PayRules, type PeriodKind, type Sale } from '../../lib/sales';
-  import { CONNECTED, esc, fetchBoards, localPay, localSales, onDeviceChange, pickBoard, saveLocalPay, saveLocalSale } from '../../lib/store';
+  import { CONNECTED, esc, localPay, localSales, onDeviceChange, pickBoard, saveLocalPay, saveLocalSale } from '../../lib/store';
+  import { fetchBoards } from '../../lib/boards';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { shopName } from '../../lib/shops';
   import * as cloud from '../../lib/cloud';
@@ -104,7 +105,8 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
   let loadSeq = 0;
   let shown: Sale[] = [];
   const real = () => Boolean(email && owner);
-  const picked = () => (shop ? [shop] : shops.map((s) => s.id));
+  let mine = shops.map((s) => s.id); // the shops this login may see the takings of
+  const picked = () => (shop ? [shop] : mine);
   const staffOf = (id: string) => Object.entries(pickBoard(id, boards[id]).board.staff).sort((x, y) => x[1].chair - y[1].chair).map(([bid, s]) => ({ id: bid, label: barberLabel(s), chair: s.chair }));
 
   // ---------- loading ----------
@@ -263,13 +265,15 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
     owner = e ? null : false;
     draw();
     if (e) {
-      // The owner sees every shop; a shop admin sees their own shop and nothing else.
+      // The super admin sees every shop; a shop owner sees all their own shops and nothing else.
       const may = await cloud.moneyShops(shops.map((s) => s.id));
       owner = may.length > 0;
       const sel = $<HTMLSelectElement>('#rp-shop');
       const one = may.length === 1 ? may[0] : '';
-      [...sel.options].forEach((o) => { o.hidden = o.disabled = Boolean(one) && o.value !== one; });
-      if (one) { shop = one; sel.value = one; }
+      mine = may;
+      [...sel.options].forEach((o) => { o.hidden = o.disabled = o.value ? !may.includes(o.value) : Boolean(one); });
+      if (one) shop = one; else if (shop && !may.includes(shop)) shop = '';
+      sel.value = shop;
     }
     load();
   });

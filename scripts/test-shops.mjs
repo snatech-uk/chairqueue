@@ -2,16 +2,14 @@
 // details the owner can change, and a busy shop pointing customers to a quieter branch.
 //   firebase emulators:exec --only auth,firestore --project hampton-barbers "node scripts/test-shops.mjs"
 import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, addLogin, PHONE, LAPTOP } from './harness.mjs';
+import { ADMIN, url } from './where.mjs';
 
-const DOCS = 'http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents';
-const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const shown = (pg, sel) => pg.$eval(sel, (e) => e.getBoundingClientRect().height > 0 && !e.closest('[hidden]')).catch(() => false);
 const view = (pg, name) => pg.evaluate((v) => { const links = [...document.querySelectorAll(`[data-view-link="${v}"]`)]; (links.find((l) => l.getBoundingClientRect().width > 0) ?? links[0]).click(); }, name);
 
 const browser = await launch();
 try {
   const made = await (await newAccount('owner@test.local')).json();
-  await fetch(`${DOCS}/site?documentId=owner`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ fields: { uid: { stringValue: made.localId } } }) });
   const own = await browser.createBrowserContext();
 
   // ---------- the owner's panel ----------
@@ -53,14 +51,14 @@ try {
   ok(await waitText(A, '[data-login-msg]', /Login created for Kay/), 'owner: makes a shop admin for Kings', await txt(A, '[data-login-msg]'));
   ok(await waitText(A, '[data-login-list]', /Kay kay@test\.local · Co-admin/), 'owner: the login list says who is a shop admin, and where', (await txt(A, '[data-login-list]')).slice(0, 120));
 
-  // ---------- the shop admin: one shop only ----------
+  // ---------- a co-admin: that owner's shops only ----------
   const kay = await browser.createBrowserContext();
   const K = await open(kay, '/admin/live/?emulator', LAPTOP, 'shop-admin-desk');
   await signIn(K, '#qd-signin', 'kay@test.local', 'admin-pass-1');
   await K.waitForSelector('[data-add]', { visible: true, timeout: 20000 });
   await sleep(800);
   const tabs = await K.$$eval('[data-tab]', (bs) => bs.filter((b) => !b.hidden).map((b) => b.dataset.tab));
-  ok(tabs.join() === 'kings', 'shop admin: the desk shows their own shop only', tabs.join());
+  ok(tabs.join() === 'kings,rivergate', 'co-admin: the desk shows their own owner’s shops only', tabs.join());
   await setValue(K, '[data-add] input', 'Walker');
   await submit(K, '[data-add]');
   ok(await waitText(K, '[data-queue]', /1 Walker/), 'shop admin: runs their own shop’s queue', (await txt(K, '[data-queue]')).slice(0, 60));
@@ -74,42 +72,42 @@ try {
   const KR = await open(kay, '/admin/reports/?emulator', LAPTOP, 'shop-admin-reports');
   ok(await KR.waitForFunction(() => { const b = document.querySelector('[data-tiles]'); return b && b.getBoundingClientRect().height > 0; }, { timeout: 20000 }).then(() => true, () => false), 'shop admin: can open the takings');
   const sel = await KR.$eval('#rp-shop', (s) => ({ value: s.value, open: [...s.options].filter((o) => !o.disabled).map((o) => o.value).join() }));
-  ok(sel.value === 'kings' && sel.open === 'kings', 'shop admin: the takings are for their own shop only', JSON.stringify(sel));
+  ok(sel.value === '' && sel.open === ',kings,rivergate', 'co-admin: the takings are for their own owner’s shops only', JSON.stringify(sel));
   const KS = await open(kay, '/super/?emulator', LAPTOP, 'shop-admin-super');
   ok(await waitText(KS, '.cq-guard', /super admin/i) && !(await shown(KS, '[data-body]')), 'shop admin: cannot open the owner’s panel', await txt(KS, 'main'));
   const KP = await open(kay, '/admin/?emulator', LAPTOP, 'shop-admin-prices');
   ok(await waitText(KP, '[data-adm-title]', /Prices: Kings Barbers Orton/) && await KP.waitForSelector('#editor .item', { timeout: 15000 }).then(() => true, () => false), 'co-admin: the prices page opens on their own shop’s list', await txt(KP, '[data-adm-title]'));
   for (const pg of [KR, KS, KP]) await pg.close(); // the local emulator allows only a few open connections per browser
   // Kay cuts no hair: with no chair of their own, the barber panel asks which shop and which barber.
-  const staffDocs = (await (await fetch(`${DOCS}/staff?pageSize=20`, { headers: ADMIN })).json()).documents ?? [];
+  const staffDocs = (await (await fetch(`${url('@kings/staff')}?pageSize=20`, { headers: ADMIN })).json()).documents ?? [];
   const kayDoc = staffDocs.find((d) => d.fields.email.stringValue === 'kay@test.local');
-  await fetch(`${DOCS}/staff/${kayDoc.name.split('/').pop()}?updateMask.fieldPaths=b`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: { b: { stringValue: '' } } }) });
+  await fetch(`${url(`@kings/staff/${kayDoc.name.split('/').pop()}`)}?updateMask.fieldPaths=b`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: { b: { stringValue: '' } } }) });
   const KB = await open(kay, '/barber/?shop=kings&emulator', PHONE, 'shop-admin-barber');
   await KB.waitForFunction(() => document.querySelectorAll('[data-setup] [data-shop]').length > 0, { timeout: 20000 }).catch(() => {});
   await sleep(1500);
   const pick = await KB.$$eval('[data-setup] [data-shop]', (bs) => bs.map((b) => b.dataset.shop));
-  ok(pick.join() === 'kings', 'shop admin: the barber panel offers their own shop only', pick.join());
+  ok(pick.join() === 'kings,rivergate', 'co-admin: the barber panel offers their own owner’s shops only', pick.join());
 
   // ---------- a busy shop points to a quieter branch ----------
-  const AH = await open(own, '/admin/live/?shop=hampton-vale&emulator', LAPTOP, 'owner-desk-hampton');
+  const AH = await open(own, '/admin/live/?shop=rivergate&emulator', LAPTOP, 'owner-desk-rivergate');
   await AH.waitForSelector('[data-open]', { visible: true, timeout: 20000 });
   await tap(AH, '[data-open]');
   await waitText(AH, '#qd-status', /Live for everyone/);
   for (let i = 0; i < 14; i++) { await submit(AH, '[data-add]'); await sleep(350); }
   await waitText(AH, '[data-stats]', /In the shop 14/);
-  const C = await open(await browser.createBrowserContext(), '/queue/hampton-vale/?emulator', PHONE, 'busy-customer');
+  const C = await open(await browser.createBrowserContext(), '/queue/rivergate/?emulator', PHONE, 'busy-customer');
   ok(await waitText(C, '[data-suggest]', /Busy here right now\. Kings Barbers Orton has .*12 Test Road.*Join there/) && await shown(C, '[data-suggest]'), 'suggestion: a busy shop’s customer page points to the quieter branch', await txt(C, '[data-suggest]'));
   ok((await C.$eval('[data-suggest]', (a) => a.getAttribute('href'))).includes('/queue/kings/'), 'suggestion: and links straight to that branch’s queue');
-  ok(await waitText(C, '[data-shop-key="kings"]', /Quicker/) && !/Quicker/.test(await C.$eval('[data-shop-key="rivergate"]', (e) => e.innerText)), 'suggestion: a branch that is not open today is never suggested', await C.$eval('[data-shop-key="rivergate"]', (e) => e.innerText.replace(/\s+/g, ' ')));
+  ok(await waitText(C, '[data-shop-key="kings"]', /Quicker/) && !(await C.$('[data-shop-key="hampton-vale"]')), 'suggestion: another owner’s shop is never offered');
   const QQ = await open(await browser.createBrowserContext(), '/queue/kings/?emulator', PHONE, 'quiet-customer');
   await sleep(1500);
   ok(!(await shown(QQ, '[data-suggest]')), 'suggestion: the quiet shop does not send customers away');
   const H = await open(await browser.createBrowserContext(), '/?emulator', PHONE, 'front-page');
-  ok(await waitText(H, '[data-shop="kings"]', /Quickest now/) && await shown(H, '[data-shop="kings"] [data-best]') && await waitText(H, '[data-shop="rivergate"]', /Online queue not started yet/), 'front page: lists the three shops, marks the quickest, and says which is not open', (await H.$eval('[data-shop="kings"]', (e) => e.innerText)).replace(/\s+/g, ' ').slice(0, 90));
+  ok(await waitText(H, '[data-shop="kings"]', /Quickest now/) && await shown(H, '[data-shop="kings"] [data-best]') && await waitText(H, '[data-shop="hampton-vale"]', /Online queue not started yet/), 'front page: lists the three shops, marks the quickest, and says which is not open', (await H.$eval('[data-shop="kings"]', (e) => e.innerText)).replace(/\s+/g, ' ').slice(0, 90));
   const all = [S, A, K, KB, H];
   // ---------- member discount: 10% off a member's first visit at Kings, once ----------
   for (const pg of [QK, C, QQ, AH]) await pg.close().catch(() => {}); // the local emulator allows few open connections
-  const kingsSales = async () => ((await (await fetch(`${DOCS}/boards/kings/sales?pageSize=50`, { headers: ADMIN })).json()).documents ?? []).map((d) => ({ n: Number(d.fields.n.integerValue), price: Number(d.fields.price.integerValue), disc: d.fields.disc ? Number(d.fields.disc.integerValue) : 0 }));
+  const kingsSales = async () => ((await (await fetch(`${url('boards/kings/sales')}?pageSize=50`, { headers: ADMIN })).json()).documents ?? []).map((d) => ({ n: Number(d.fields.n.integerValue), price: Number(d.fields.price.integerValue), disc: d.fields.disc ? Number(d.fields.disc.integerValue) : 0 }));
   await setValue(S, `${form} input[name=offer]`, '80');
   await submit(S, form);
   ok(await waitText(S, `${form} .u-savebar__msg`, /between 0 and 50/), 'discount: the owner cannot set more than 50 percent', await txt(S, `${form} .u-savebar__msg`));

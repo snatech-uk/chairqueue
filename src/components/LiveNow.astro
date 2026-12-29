@@ -100,7 +100,8 @@ const steps = ['Quiet', 'Short wait', 'Busy', 'Very busy'];
 
 <script>
   import { boardView, londonDay, type Board } from '../lib/board';
-  import { TICKET_KEY, fetchBoards, onDeviceChange, pickBoard, read, type Mine } from '../lib/store';
+  import { TICKET_KEY, onDeviceChange, pickBoard, read, type Mine } from '../lib/store';
+  import { fetchBoards } from '../lib/boards';
   import { mineText, paintLive } from '../lib/live';
   import { shopInfo, shopName } from '../lib/shops';
 

@@ -5,7 +5,8 @@
 // No question or answer is stored: only how many were asked this month and what they cost.
 import { onCall } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions/v2';
-import { CORS, bizOf, caller, db, stop, switchedOn } from './callers.js';
+import { caller, stop, switchedOn } from './callers.js';
+import { CORS, ownerDb } from './databases.js';
 import { AI_KEY, AI_ON, askClaude, reserve, settle, usageOf } from './claude.js';
 import { Names, redact } from './private.js';
 import { boardView, cleanBoard, londonDay } from './queue/board.js';
@@ -46,7 +47,8 @@ export function lookups(who, reach, names, now) {
     if (!Object.hasOwn(reach, shop)) throw plain('There is no such shop within reach. Use list_shops.');
     return [shop];
   };
-  const read = async (path) => (await db().doc(path).get()).data();
+  const dbOf = (id) => ownerDb(reach[id].biz); // each shop's figures are in its owner's own database
+  const read = async (id, path) => (await dbOf(id).doc(path).get()).data();
   const figures = (r) => ({
     cuts: r.count, takings: money(r.total), cash: money(r.cash), online: money(r.online), barbers_share: money(r.barber), shop_share: money(r.shop),
     ...(r.count ? { average_wait_minutes: Math.round(r.wait / r.count), average_minutes_in_chair: Math.round(r.mins / r.count) } : {}),
@@ -64,7 +66,7 @@ export function lookups(who, reach, names, now) {
       const picked = pick(shop);
       const sales = [], rules = {};
       await Promise.all(picked.map(async (id) => {
-        const [snap, pay] = await Promise.all([db().collection(`boards/${id}/sales`).where('day', '>=', from).where('day', '<=', to).get(), read(`boards/${id}/private/pay`)]);
+        const [snap, pay] = await Promise.all([dbOf(id).collection(`boards/${id}/sales`).where('day', '>=', from).where('day', '<=', to).get(), read(id, `boards/${id}/private/pay`)]);
         rules[id] = cleanRules(pay?.rules);
         for (const d of snap.docs) { const s = cleanSale(d.data(), d.id); if (s) sales.push({ ...s, shop: id }); }
       }));
@@ -84,7 +86,7 @@ export function lookups(who, reach, names, now) {
       })) };
     },
     queue_now: ({ shop }) => Promise.all(pick(shop).map(async (id) => {
-      const b = cleanBoard(await read(`boards/${id}`));
+      const b = cleanBoard(await read(id, `boards/${id}`));
       if (b.day !== londonDay(now)) return { shop: nameOf(id), note: 'The queue has not been started today.' };
       const v = boardView(b, now);
       return { shop: nameOf(id), time_now: clock.format(now), customers_can_join_online: b.online, how_busy: v.label, walk_in_wait_minutes: Number.isFinite(v.minutes) ? v.minutes : 'not taking walk-ins', waiting_in_shop: v.inShop, on_the_way: v.onWay, in_a_chair: v.inChair, cuts_finished_today: b.done, note_to_customers: b.note,
@@ -92,10 +94,10 @@ export function lookups(who, reach, names, now) {
     })),
     async prices({ shop }) {
       const [id] = pick(shop || 'none');
-      const biz = bizOf(id, reach[id]);
-      const [own, business] = await Promise.all([read(`menus/${id}`), read(`businesses/${biz}`)]);
-      const shared = business?.prices === 'shared' ? await read(`bizMenus/${biz}`) : null;
-      const list = [shared, own, id === 'hampton-vale' ? await read('site/menu') : null].find((d) => { try { return JSON.parse(d?.json ?? '[]').length > 0; } catch { return false; } });
+      const { biz } = reach[id];
+      const [own, business] = await Promise.all([read(id, `menus/${id}`), read(id, `businesses/${biz}`)]);
+      const shared = business?.prices === 'shared' ? await read(id, `bizMenus/${biz}`) : null;
+      const list = [shared, own].find((d) => { try { return JSON.parse(d?.json ?? '[]').length > 0; } catch { return false; } });
       const visit = (() => { try { return JSON.parse((own ?? list)?.visit ?? '{}'); } catch { return {}; } })();
       return {
         shop: nameOf(id), notice: String(visit.notice ?? ''), special_dates: (Array.isArray(visit.overrides) ? visit.overrides : []).slice(0, 60),
@@ -106,7 +108,7 @@ export function lookups(who, reach, names, now) {
     ...(who.kind === 'super' ? {
       ask_usage: async ({ month }) => {
         if (month && !/^\d{4}-\d{2}$/.test(month)) throw plain('Give the month as YYYY-MM.');
-        return usageOf(ids, month || new Date(now).toISOString().slice(0, 7));
+        return usageOf(reach, month || new Date(now).toISOString().slice(0, 7));
       },
     } : {}),
   };
@@ -170,7 +172,7 @@ export const askAi = !AI_ON ? undefined : onCall({
 
   const now = Date.now();
   // Barbers' names: those on the shops' boards, and any the page saw in earlier answers.
-  const boards = Object.keys(reach).length ? await db().getAll(...Object.keys(reach).map((id) => db().doc(`boards/${id}`))) : [];
+  const boards = await Promise.all(Object.entries(reach).map(([id, s]) => ownerDb(s.biz).doc(`boards/${id}`).get()));
   const names = new Names(boards.flatMap((b) => Object.values(b.get('staff') ?? {}).map((s) => s?.name)).filter(Boolean));
   for (const n of (Array.isArray(request.data?.names) ? request.data.names : []).slice(0, 200)) if (typeof n === 'string') names.label(n);
   const messages = conversation(request.data?.talk, (t) => names.hide(redact(t)));

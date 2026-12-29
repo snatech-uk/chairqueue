@@ -10,7 +10,10 @@ if (AUTH && FS) {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (input, init) => realFetch(typeof input === 'string' ? swap(input) : input, init);
   const realGoto = Page.prototype.goto;
-  Page.prototype.goto = function goto(url, options) {
-    return realGoto.call(this, String(url).replace(/([?&])emulator(?=&|#|$)/, `$1emulator=${AUTH}-${FS}${FN ? `-${FN}` : ''}`), options);
+  // Links inside the site say only ?emulator: put this run's ports back before the page starts.
+  const told = new WeakSet();
+  Page.prototype.goto = async function goto(url, options) {
+    if (!told.has(this)) { told.add(this); await this.evaluateOnNewDocument((ports) => { const to = location.search.replace(/([?&])emulator(?=&|$)/, `$1emulator=${ports}`); if (to !== location.search) history.replaceState(history.state, '', location.pathname + to + location.hash); }, `${AUTH}-${FS}${FN ? `-${FN}` : ''}`); }
+    return realGoto.call(this, String(url).replace('emulator=8080', `emulator=${FS}`).replace(/([?&])emulator(?=&|#|$)/, `$1emulator=${AUTH}-${FS}${FN ? `-${FN}` : ''}`), options);
   };
 }

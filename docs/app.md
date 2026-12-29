@@ -35,7 +35,8 @@ attached to the run as `ios-pictures` and `android-pictures`.
 
 The app needs this version of the rules, functions and website to be live:
 
-    firebase deploy --only firestore,functions --project hampton-barbers
+    npm run deploy:functions
+    node scripts/project/rules.mjs --account <google account> --write
     npm run deploy
 
 Set each shop's map position in Super admin, or "I'm here" and nearest shops will not know where it is.
@@ -48,7 +49,7 @@ Then publish the website. `https://chairqueue.com/.well-known/apple-app-site-ass
 
 ## 4. Wallet cards (optional, off until set up)
 
-Put the settings in `functions/.env.hampton-barbers` (read by `functions/settings.js`) and the keys in Firebase secrets, then deploy the functions.
+Put the settings in `functions/.env.chairqueue` (read by `functions/settings.js`) and the keys in Firebase secrets, then deploy the functions.
 
 - **Apple**: make a Pass Type ID and its certificate. `WALLET_APPLE=1`, `APPLE_TEAM_ID`, `APPLE_PASS_TYPE`, and
   `firebase functions:secrets:set APPLE_WALLET` with JSON `{"cert": …, "key": …, "wwdr": …}` (PEM text).

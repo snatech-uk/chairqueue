@@ -18,12 +18,12 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { launch, open, sleep, tap, txt, waitText, editBoard, ok, report, errs, PHONE, ORIGIN, BASE, DIST, MIME } from './harness.mjs';
-import { shops, openDesk, signedInPhone, joinOnline, ticketId, customer, DOCS, ADMIN } from './video/setup.mjs';
+import { shops, openDesk, signedInPhone, joinOnline, ticketId, customer, url, ADMIN } from './video/setup.mjs';
 
 const ece = createRequire(import.meta.url)('../functions/node_modules/http_ece');
 const shotDir = process.argv[2];
-const url = new URL(ORIGIN);
-if (url.hostname !== '127.0.0.1') throw new Error('Run with HB_ORIGIN=http://127.0.0.1:4599: the service worker needs a secure address.');
+const here = new URL(ORIGIN);
+if (here.hostname !== '127.0.0.1') throw new Error('Run with HB_ORIGIN=http://127.0.0.1:4599: the service worker needs a secure address.');
 
 // ---- the site, served from a real address (the service worker script is fetched from here) ----
 const site = http.createServer(async (req, res) => {
@@ -33,7 +33,7 @@ const site = http.createServer(async (req, res) => {
   try { await stat(f); res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] ?? 'application/octet-stream' }); res.end(await readFile(f)); }
   catch { res.writeHead(404); res.end(); }
 });
-await new Promise((r) => site.listen(Number(url.port), '127.0.0.1', r));
+await new Promise((r) => site.listen(Number(here.port), '127.0.0.1', r));
 
 // ---- a stand-in for the phone maker's message service ----
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'cq-push-'));
@@ -57,8 +57,10 @@ await new Promise((r) => service.listen(5897, '127.0.0.1', r));
 const ENDPOINT = 'https://127.0.0.1:5897/send/sam';
 const waitFor = async (stage, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { const m = got.find((x) => x.stage === stage); if (m) return m; await sleep(250); } return null; };
 
-const alertDoc = async (uid) => { const r = await fetch(`${DOCS}/boards/hampton-vale/alerts/${uid}`, { headers: ADMIN }); return r.status === 200 ? (await r.json()).fields : null; };
+const alertDoc = async (uid) => { const r = await fetch(url(`boards/hampton-vale/alerts/${uid}`), { headers: ADMIN }); return r.status === 200 ? (await r.json()).fields : null; };
 const signInToken = async (email) => (await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'test-pass-1', returnSecureToken: true }) })).json()).idToken;
+// The phone that changes the queue tells the server, as the site does.
+const change = async (fields) => { await editBoard(fields); await fetch('http://127.0.0.1:5001/demo-chairqueue/europe-west2/queueMoved', { method: 'POST', headers: { Authorization: `Bearer ${await signInToken('sam@test.local')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ data: { shop: 'hampton-vale' } }) }); };
 const shot = async (pg, name) => { if (shotDir) await pg.screenshot({ path: `${shotDir}/alerts-${name}.png`, fullPage: true }); };
 
 const browser = await launch();
@@ -120,13 +122,13 @@ try {
 
   // ---- about 20 minutes ----
   // Cuts are quick today: the shop's usual cut time drops, and the wait with it.
-  await editBoard({ avg: 10, updatedAt: Date.now() });
+  await change({ avg: 10, updatedAt: Date.now() });
   const m20 = await waitFor('m20');
   ok(m20 && /^About (20|15) minutes to go at Hampton Barbers$/.test(m20.title) && /^Number 7: You’re 4th in line\. Start making your way soon\.$/.test(m20.body), 'about 20 minutes to go: sent, with the number and the place', JSON.stringify(m20 ?? got));
   ok(m20?.signed && m20?.urgency === 'high' && m20?.url === `${BASE}/queue/hampton-vale/` && m20?.tag === 'cq-turn', 'the message is signed, urgent, and opens the ticket', JSON.stringify(m20));
 
   // ---- about 10 minutes ----
-  await editBoard({ [`t.\`${sam}\`.s`]: 'here', [`t.\`${sam}\`.arr`]: Date.now(), avg: 5, updatedAt: Date.now() });
+  await change({ [`t.\`${sam}\`.s`]: 'here', [`t.\`${sam}\`.arr`]: Date.now(), avg: 5, updatedAt: Date.now() });
   const m10 = await waitFor('m10');
   ok(m10 && /^(About (5|10) minutes to go|Nearly your turn) at Hampton Barbers$/.test(m10.title) && /Please stay close\.$/.test(m10.body), 'about 10 minutes to go: sent', JSON.stringify(m10 ?? got));
 
@@ -170,14 +172,14 @@ try {
   // ---- privacy: the address is Sam's alone, and goes when the ticket closes ----
   await customer('ali@test.local', 'Ali');
   const ali = await signInToken('ali@test.local');
-  const asAli = (method, body) => fetch(`${DOCS}/boards/hampton-vale/alerts/${sam}`, { method, headers: { Authorization: `Bearer ${ali}`, 'Content-Type': 'application/json' }, body });
+  const asAli = (method, body) => fetch(url(`boards/hampton-vale/alerts/${sam}`), { method, headers: { Authorization: `Bearer ${ali}`, 'Content-Type': 'application/json' }, body });
   ok((await asAli('GET')).status === 403, 'another customer cannot read Sam’s alert address');
   ok((await asAli('PATCH', JSON.stringify({ fields: { endpoint: { stringValue: 'https://evil.example/x' } } }))).status === 403, 'another customer cannot change it');
   const samToken = await signInToken('sam@test.local');
-  const own = await (await fetch(`${DOCS}/boards/hampton-vale/alerts/${sam}?updateMask.fieldPaths=sent`, { method: 'PATCH', headers: { Authorization: `Bearer ${samToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { sent: { arrayValue: {} } } }) })).status;
+  const own = await (await fetch(`${url(`boards/hampton-vale/alerts/${sam}`)}?updateMask.fieldPaths=sent`, { method: 'PATCH', headers: { Authorization: `Bearer ${samToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { sent: { arrayValue: {} } } }) })).status;
   ok(own === 403, 'Sam’s own phone cannot reset which alerts were sent', String(own));
   const aliUid = (await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:lookup?key=fake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: ali }) })).json()).users[0].localId;
-  const noTicket = await (await fetch(`${DOCS}/boards/hampton-vale/alerts/${aliUid}`, { method: 'PATCH', headers: { Authorization: `Bearer ${ali}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { endpoint: { stringValue: ENDPOINT }, p256dh: { stringValue: 'x' }, auth: { stringValue: 'y' }, day: { stringValue: '2026-12-05' }, at: { integerValue: '1' }, name: { stringValue: 'x' }, page: { stringValue: '/' } } }) })).status;
+  const noTicket = await (await fetch(url(`boards/hampton-vale/alerts/${aliUid}`), { method: 'PATCH', headers: { Authorization: `Bearer ${ali}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { endpoint: { stringValue: ENDPOINT }, p256dh: { stringValue: 'x' }, auth: { stringValue: 'y' }, day: { stringValue: '2026-12-05' }, at: { integerValue: '1' }, name: { stringValue: 'x' }, page: { stringValue: '/' } } }) })).status;
   ok(noTicket === 403, 'nobody without a ticket at the shop can save an alert address', String(noTicket));
 
   await tap(D, '[data-finish="b1"]');
@@ -204,11 +206,11 @@ try {
       PushManager.prototype.getSubscription = async () => null;
       PushManager.prototype.subscribe = async () => sub;
     }, 'https://127.0.0.1:5897/send/kim');
+    answer = 410; // the phone has turned alerts off in its settings (switching alerts on already sends what is due)
     await tap(K, '[data-alerts-on]');
     await waitText(K, '[data-alerts]', /Turn alerts are on/, 15000);
     const kim = await ticketId(8);
-    answer = 410; // the phone has turned alerts off in its settings
-    await editBoard({ avg: 5, updatedAt: Date.now() });
+    await change({ avg: 5, updatedAt: Date.now() });
     let forgotten = false;
     for (let i = 0; i < 60 && !forgotten; i++) { await sleep(250); forgotten = !(await alertDoc(kim)); }
     ok(forgotten, 'an alert address the phone has switched off is deleted');

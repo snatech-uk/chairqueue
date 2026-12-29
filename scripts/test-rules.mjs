@@ -1,22 +1,14 @@
 // Checks the database rules for the queue against the Firebase emulators (never the real project).
 // Run:  npm run test:rules
 import * as Q from '../src/lib/board.ts';
+import { ADMIN as KEY, AUTH, P, enc, name as NAME, root, url, seed, seedBusiness, seedShop, seedStaff, seedSuper, shopIs } from './where.mjs';
 
-const P = 'hampton-barbers';
-const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
-const DOCS = `http://127.0.0.1:8080/v1/projects/${P}/databases/(default)/documents`;
-const NAME = (p) => `projects/${P}/databases/(default)/documents/${p}`;
+const commitUrl = (path) => url(path).replace(/\/documents\/.*$/, '/documents:commit');
 const res = [];
 const ok = (c, label, detail = '') => res.push(`${c ? 'PASS' : 'FAIL'}  ${label}${!c && detail ? ': ' + detail : ''}`);
 const allowed = (status, label) => ok(status === 200, label, `got ${status}`);
 const refused = (status, label) => ok(status === 401 || status === 403, label, `got ${status}`);
 
-const enc = (v) => v === null ? { nullValue: null }
-  : typeof v === 'boolean' ? { booleanValue: v }
-  : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v })
-  : typeof v === 'string' ? { stringValue: v }
-  : Array.isArray(v) ? { arrayValue: { values: v.map(enc) } }
-  : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } };
 const call = async (method, url, body, token) => {
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return r.status;
@@ -27,13 +19,13 @@ const signUp = async (email) => {
   return { token: j.idToken, uid: j.localId };
 };
 // Saves a whole document.
-const put = (who, path, data) => call('POST', `${DOCS}:commit`, { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields } }] }, who?.token);
+const put = (who, path, data) => call('POST', commitUrl(path), { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields } }] }, who?.token);
 // Sends only the listed fields, as the website does. A listed field missing from `data` is removed.
-const patch = (who, path, data, mask) => call('POST', `${DOCS}:commit`, { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields }, updateMask: { fieldPaths: mask }, currentDocument: { exists: true } }] }, who?.token);
+const patch = (who, path, data, mask) => call('POST', commitUrl(path), { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields }, updateMask: { fieldPaths: mask }, currentDocument: { exists: true } }] }, who?.token);
 // Saves a sale the way the website does: the server stamps its own time on it.
-const putSale = (who, path, data) => call('POST', `${DOCS}:commit`, { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields }, updateTransforms: [{ fieldPath: 'ts', setToServerValue: 'REQUEST_TIME' }] }] }, who?.token);
-const get = (who, path) => call('GET', `${DOCS}/${path}`, undefined, who?.token);
-const del = (who, path) => call('DELETE', `${DOCS}/${path}`, undefined, who?.token);
+const putSale = (who, path, data) => call('POST', commitUrl(path), { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields }, updateTransforms: [{ fieldPath: 'ts', setToServerValue: 'REQUEST_TIME' }] }] }, who?.token);
+const get = (who, path) => call('GET', url(path), undefined, who?.token);
+const del = (who, path) => call('DELETE', url(path), undefined, who?.token);
 const f = (uid, field) => 't.`' + uid + '`' + (field ? '.' + field : '');
 
 const BOARD = 'boards/hampton-vale';
@@ -49,7 +41,15 @@ const ticket = (n, extra = {}) => ({ n, s: 'way', at: now, eta: 10, src: 'web', 
 const join = (who, t, s = seq + 1) => patch(who, BOARD, { seq: s, t: { [who.uid]: t }, updatedAt: now }, ['seq', f(who.uid), 'updatedAt']);
 
 refused(await put(anon, 'site/owner', { uid: anon.uid }), 'a visitor cannot make themselves the owner');
-allowed(await put(owner, 'site/owner', { uid: owner.uid }), 'the first staff account becomes the owner');
+refused(await put(owner, 'site/owner', { uid: owner.uid }), 'nor can the first person to sign in: only the server says who the super admin is');
+refused(await put(owner, '@hampton-barbers/site/owner', { uid: owner.uid }), 'nor in a shop owner’s database');
+await seedSuper(owner.uid, ['hampton-barbers', 'kings']);
+await seedBusiness('hampton-barbers');
+await seedShop('hampton-vale', 'hampton-barbers', { name: 'Hampton Barbers' });
+await seedBusiness('kings');
+await seedShop('kings', 'kings', { name: 'Kings Barbers' });
+// The customer's phone leaves a copy of their details in the shop owner's database when they join.
+const copy = (who, email, biz = 'hampton-barbers', extra = {}) => put(who, `@${biz}/customers/${who.uid}`, details(email, extra));
 refused(await put(a, BOARD, Q.openToday(null, now)), 'a visitor cannot create a shop queue');
 refused(await put(other, BOARD, Q.openToday(null, now)), 'another email account cannot create a shop queue');
 refused(await put(owner, 'boards/made-up-shop', Q.openToday(null, now)), 'the owner cannot create a queue for a shop that does not exist');
@@ -67,10 +67,16 @@ refused(await put(a, `customers/${a.uid}`, details('a@test.local', { name: '' })
 refused(await put(a, `customers/${b.uid}`, details('a@test.local')), 'customer details: nobody can write another customer’s record');
 refused(await put(anon, `customers/${anon.uid}`, { name: 'X', email: '', mobile: '07700900123', at: now, seen: now }), 'customer details: an anonymous sign-in cannot have a record');
 for (const [who, email] of [[a, 'a@test.local'], [b, 'b@test.local'], [c, 'c@test.local']]) allowed(await put(who, `customers/${who.uid}`, details(email)), `customer details: ${email} saves first name, email and mobile`);
+refused(await join(a, ticket(1)), 'customer details: the shop’s owner must have a copy before they can take a ticket');
+refused(await copy(b, 'a@test.local'), 'customer details: the copy must be the account’s own too');
+for (const [who, email] of [[a, 'a@test.local'], [b, 'b@test.local'], [c, 'c@test.local']]) allowed(await copy(who, email), `customer details: ${email} gives the shop’s owner a copy`);
+allowed(await patch(a, `customers/${a.uid}`, { biz: ['hampton-barbers'] }, ['biz']), 'customer details: and notes on their account which owner has one');
+refused(await patch(b, `customers/${a.uid}`, { biz: [] }, ['biz']), 'customer details: nobody else can change that note');
+refused(await get(b, `@hampton-barbers/customers/${a.uid}`), 'customer details: another customer cannot read the copy');
 allowed(await get(a, `customers/${a.uid}`), 'customer details: a customer can read their own');
 refused(await get(b, `customers/${a.uid}`), 'customer details: another customer cannot read them');
 refused(await get(null, `customers/${a.uid}`), 'customer details: nobody signed out can read them');
-allowed(await get(owner, `customers/${a.uid}`), 'customer details: the shop can open one customer’s record');
+allowed(await get(owner, `@hampton-barbers/customers/${a.uid}`), 'customer details: the super admin can open one customer’s record at a shop');
 refused(await get(owner, 'customers'), 'customer details: not even the owner can list every customer');
 refused(await del(b, `customers/${a.uid}`), 'customer details: nobody else can delete them');
 refused(await join(a, ticket(5)), 'a visitor cannot pick their own ticket number');
@@ -179,7 +185,7 @@ refused(await patch(owner, `${SALES}/s3`, { n: 99 }, ['n']), 'even the owner can
 const [sam, lee] = [await signUp('sam@test.local'), await signUp('lee@test.local')];
 const staffDoc = (extra = {}) => ({ email: 'sam@test.local', name: 'Sam', shop: 'hampton-vale', b: 'b3', role: 'barber', at: now, ...extra });
 // Asks for a barber's sales on one day, as the barber panel does.
-const salesOf = (who, b, day = '2026-11-28') => call('POST', `${DOCS}/${BOARD}:runQuery`, { structuredQuery: { from: [{ collectionId: 'sales' }], where: { compositeFilter: { op: 'AND', filters: [
+const salesOf = (who, b, day = '2026-11-28') => call('POST', `${url(BOARD)}:runQuery`, { structuredQuery: { from: [{ collectionId: 'sales' }], where: { compositeFilter: { op: 'AND', filters: [
   { fieldFilter: { field: { fieldPath: 'b' }, op: 'EQUAL', value: { stringValue: b } } },
   { fieldFilter: { field: { fieldPath: 'day' }, op: 'EQUAL', value: { stringValue: day } } }] } } } }, who?.token);
 refused(await patch(sam, BOARD, { online: true, updatedAt: now }, ['online', 'updatedAt']), 'a new email account cannot run the queue before the owner adds it');
@@ -210,7 +216,7 @@ refused(await get(owner, 'customers'), 'customer details: still no listing after
 
 // Retention: 24 months after the last sign-in, the owner (and only the owner) can clear a record.
 const YEARS3 = now - 3 * 365 * 86_400_000, MONTHS25 = now - 760 * 86_400_000, MONTHS23 = now - 700 * 86_400_000;
-const oldOnes = (who, before) => call('POST', `${DOCS}:runQuery`, { structuredQuery: { from: [{ collectionId: 'customers' }], where: { fieldFilter: { field: { fieldPath: 'seen' }, op: 'LESS_THAN', value: { integerValue: String(before) } } } } }, who?.token);
+const oldOnes = (who, before, db) => call('POST', `${root(db)}:runQuery`, { structuredQuery: { from: [{ collectionId: 'customers' }], where: { fieldFilter: { field: { fieldPath: 'seen' }, op: 'LESS_THAN', value: { integerValue: String(before) } } } } }, who?.token);
 allowed(await put(a, `customers/${a.uid}`, details('a@test.local', { seen: YEARS3 })), 'retention: (set-up) a customer last seen three years ago');
 allowed(await put(b, `customers/${b.uid}`, details('b@test.local', { seen: MONTHS23 })), 'retention: (set-up) a customer last seen 23 months ago');
 allowed(await oldOnes(owner, MONTHS25), 'retention: the owner can look up records unused for more than 24 months');
@@ -220,10 +226,14 @@ refused(await oldOnes(a, MONTHS25), 'retention: a customer cannot look up other 
 refused(await del(owner, `customers/${b.uid}`), 'retention: the owner cannot delete a record still inside 24 months');
 refused(await del(b, `customers/${a.uid}`), 'retention: a customer cannot delete someone else’s expired record');
 allowed(await del(owner, `customers/${a.uid}`), 'retention: the owner’s desk removes a record past 24 months');
+allowed(await copy(a, 'a@test.local', 'hampton-barbers', { seen: YEARS3 }), 'retention: (set-up) the shop owner’s copy of an old record');
+allowed(await oldOnes(owner, MONTHS25, 'hampton-barbers'), 'retention: the super admin’s desk finds old copies too');
+allowed(await del(owner, `@hampton-barbers/customers/${a.uid}`), 'retention: and removes them');
+refused(await del(owner, `@hampton-barbers/customers/${b.uid}`), 'retention: but not one still in use');
 
 // ---------- shop owner logins come after a signed agreement ----------
 // Saves with the server's own time in the listed fields, as the website does (serverTimestamp).
-const timed = (who, path, data, times, mask) => call('POST', `${DOCS}:commit`, { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields }, ...(mask ? { updateMask: { fieldPaths: mask }, currentDocument: { exists: true } } : {}), updateTransforms: times.map((fieldPath) => ({ fieldPath, setToServerValue: 'REQUEST_TIME' })) }] }, who?.token);
+const timed = (who, path, data, times, mask) => call('POST', commitUrl(path), { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields }, ...(mask ? { updateMask: { fieldPaths: mask }, currentDocument: { exists: true } } : {}), updateTransforms: times.map((fieldPath) => ({ fieldPath, setToServerValue: 'REQUEST_TIME' })) }] }, who?.token);
 const OB_HASH = 'c'.repeat(64);
 const OB_BODY = '# ChairQueue partner agreement\n\n' + 'The partner pays the fees in section 3. '.repeat(10);
 // The person proves their email (Google, or the link we email them): a fresh sign-in then says so.
@@ -239,20 +249,22 @@ const onboard = async (who, email, shop, id) => {
   await timed(owner, `agreements/${id}`, { shop, title: 'ChairQueue partner agreement', version: '2026-12-13', body: OB_BODY, hash: OB_HASH, partnerEmail: email, ownerName: 'Shop Owner', createdBy: owner.uid, status: 'sent', signed: null, counter: null }, ['createdAt']);
   await timed(who, `agreements/${id}`, { status: 'signed', signed: { name: 'Shop Owner', email, uid: who.uid, hash: OB_HASH } }, ['signed.at'], ['status', 'signed']);
   await timed(owner, `agreements/${id}`, { status: 'active', counter: { name: 'Saeed Murrad', uid: owner.uid } }, ['counter.at'], ['status', 'counter']);
-  return put(owner, `staff/${who.uid}`, { email, name: 'Shop Owner', shop, b: '', role: 'admin', at: now, agreement: id });
+  // (the server makes the login: functions/owners.js, tested in test-owners.mjs)
+  await seedStaff(who.uid, { email, name: 'Shop Owner', shop, b: '', role: 'admin', at: now, agreement: id });
+  return get(who, `staff/${who.uid}`);
 };
 
 // ---------- three roles: the owner (every shop), a shop admin (one shop), staff (one shop) ----------
 const [kadmin, kbarber, kdesk] = [await signUp('kings-admin@test.local'), await signUp('kings-barber@test.local'), await signUp('kings-desk@test.local')];
 const KINGS = 'boards/kings';
 const roleDoc = (email, shop, role, b = '') => ({ email, name: 'Staff', shop, b, role, at: now });
-const anySales = (who, board) => call('POST', `${DOCS}/${board}:runQuery`, { structuredQuery: { from: [{ collectionId: 'sales' }], limit: 5 } }, who?.token);
-const kingsStaff = (who) => call('POST', `${DOCS}:runQuery`, { structuredQuery: { from: [{ collectionId: 'staff' }], where: { compositeFilter: { op: 'AND', filters: [
+const anySales = (who, board) => call('POST', `${url(board)}:runQuery`, { structuredQuery: { from: [{ collectionId: 'sales' }], limit: 5 } }, who?.token);
+const kingsStaff = (who) => call('POST', `${root('kings')}:runQuery`, { structuredQuery: { from: [{ collectionId: 'staff' }], where: { compositeFilter: { op: 'AND', filters: [
   { fieldFilter: { field: { fieldPath: 'shop' }, op: 'EQUAL', value: { stringValue: 'kings' } } },
   { fieldFilter: { field: { fieldPath: 'role' }, op: 'IN', value: { arrayValue: { values: [{ stringValue: 'barber' }, { stringValue: 'desk' }] } } } }] } } } }, who?.token);
-const allStaff = (who) => call('POST', `${DOCS}:runQuery`, { structuredQuery: { from: [{ collectionId: 'staff' }] } }, who?.token);
+const allStaff = (who) => call('POST', `${root('kings')}:runQuery`, { structuredQuery: { from: [{ collectionId: 'staff' }] } }, who?.token);
 allowed(await put(owner, KINGS, Q.openToday(null, now)), 'roles: the owner opens the queue at a second shop');
-refused(await put(owner, `staff/${kadmin.uid}`, roleDoc('kings-admin@test.local', 'kings', 'admin')), 'onboarding: no shop owner login without a signed agreement');
+refused(await put(owner, `@kings/staff/${kadmin.uid}`, roleDoc('kings-admin@test.local', 'kings', 'admin')), 'onboarding: no shop owner login without a signed agreement');
 await verify(kadmin, 'kings-admin@test.local');
 allowed(await timed(owner, 'agreements/k1', { shop: 'kings', title: 'ChairQueue partner agreement', version: '2026-12-13', body: OB_BODY, hash: OB_HASH, partnerEmail: 'kings-admin@test.local', ownerName: 'Kings Owner', createdBy: owner.uid, status: 'sent', signed: null, counter: null }, ['createdAt']), 'onboarding: the super admin sends the Kings owner their agreement');
 refused(await get(other, 'agreements/k1'), 'onboarding: someone else cannot read it');
@@ -264,20 +276,25 @@ refused(await timed(nv, 'agreements/nv1', { status: 'signed', signed: { name: 'S
 const kSig = { status: 'signed', signed: { name: 'Kings Owner', email: 'kings-admin@test.local', uid: kadmin.uid, hash: OB_HASH } };
 refused(await timed(other, 'agreements/k1', { ...kSig, signed: { ...kSig.signed, email: 'someone-else@test.local', uid: other.uid } }, ['signed.at'], ['status', 'signed']), 'onboarding: only the person it names can sign it');
 allowed(await timed(kadmin, 'agreements/k1', kSig, ['signed.at'], ['status', 'signed']), 'onboarding: the Kings owner signs it');
-refused(await put(owner, `staff/${kadmin.uid}`, { ...roleDoc('kings-admin@test.local', 'kings', 'admin'), agreement: 'k1' }), 'onboarding: still no login until SNA Tech has countersigned');
+refused(await put(owner, `@kings/staff/${kadmin.uid}`, { ...roleDoc('kings-admin@test.local', 'kings', 'admin'), agreement: 'k1' }), 'onboarding: still no login until SNA Tech has countersigned');
 allowed(await timed(owner, 'agreements/k1', { status: 'active', counter: { name: 'Saeed Murrad', uid: owner.uid } }, ['counter.at'], ['status', 'counter']), 'onboarding: the super admin countersigns');
 refused(await put(owner, `staff/${other.uid}`, { ...roleDoc('someone-else@test.local', 'kings', 'admin'), agreement: 'k1' }), 'onboarding: the agreement makes only the person who signed it a shop owner');
-refused(await put(owner, `staff/${kadmin.uid}`, { ...roleDoc('kings-admin@test.local', 'hampton-vale', 'admin'), agreement: 'k1' }), 'onboarding: and only at the shop it is for');
-allowed(await put(owner, `staff/${kadmin.uid}`, { ...roleDoc('kings-admin@test.local', 'kings', 'admin'), agreement: 'k1' }), 'roles: the owner makes the Kings owner a shop admin, after both signed');
-refused(await put(owner, `staff/${kdesk.uid}`, roleDoc('kings-desk@test.local', '', 'desk')), 'roles: a staff login must belong to a shop');
-refused(await put(owner, `staff/${kdesk.uid}`, roleDoc('kings-desk@test.local', 'made-up', 'desk')), 'roles: and the shop must be a real one');
-allowed(await put(kadmin, `staff/${kbarber.uid}`, roleDoc('kings-barber@test.local', 'kings', 'barber', 'b1')), 'roles: the shop admin adds a barber login at their own shop');
-allowed(await put(kadmin, `staff/${kdesk.uid}`, roleDoc('kings-desk@test.local', 'kings', 'desk')), 'roles: and a front-desk login');
+refused(await put(owner, `@kings/staff/${kadmin.uid}`, { ...roleDoc('kings-admin@test.local', 'hampton-vale', 'admin'), agreement: 'k1' }), 'onboarding: and only at the shop it is for');
+refused(await put(owner, `@kings/staff/${kadmin.uid}`, { ...roleDoc('kings-admin@test.local', 'kings', 'admin'), agreement: 'k1' }), 'onboarding: no browser can make a shop owner, only the server');
+await seedStaff(kadmin.uid, { ...roleDoc('kings-admin@test.local', 'kings', 'admin'), agreement: 'k1' });
+allowed(await get(kadmin, `logins/${kadmin.uid}`), 'logins: a login can see which shop owner it works for');
+refused(await get(kadmin, `logins/${other.uid}`), 'logins: but not anyone else’s');
+refused(await put(kadmin, `logins/${kadmin.uid}`, { biz: 'hampton-barbers', shop: 'hampton-vale', role: 'admin' }), 'logins: nobody can change it');
+refused(await get(kadmin, `@hampton-barbers/staff/${kadmin.uid}x`), 'logins: and it opens nothing at another owner');
+refused(await put(owner, `@kings/staff/${kdesk.uid}`, roleDoc('kings-desk@test.local', '', 'desk')), 'roles: a staff login must belong to a shop');
+refused(await put(owner, `@kings/staff/${kdesk.uid}`, roleDoc('kings-desk@test.local', 'made-up', 'desk')), 'roles: and the shop must be a real one');
+allowed(await put(kadmin, `@kings/staff/${kbarber.uid}`, roleDoc('kings-barber@test.local', 'kings', 'barber', 'b1')), 'roles: the shop admin adds a barber login at their own shop');
+allowed(await put(kadmin, `@kings/staff/${kdesk.uid}`, roleDoc('kings-desk@test.local', 'kings', 'desk')), 'roles: and a front-desk login');
 refused(await put(kadmin, `staff/${sam.uid}`, roleDoc('sam@test.local', 'kings', 'admin')), 'roles: a shop admin cannot make another admin');
 refused(await put(kadmin, `staff/${sam.uid}`, roleDoc('sam@test.local', 'hampton-vale', 'barber', 'b1')), 'roles: a shop admin cannot add a login at another shop');
-refused(await put(kadmin, `staff/${kadmin.uid}`, roleDoc('kings-admin@test.local', 'hampton-vale', 'admin')), 'roles: a shop admin cannot move themselves to another shop');
+refused(await put(kadmin, `@kings/staff/${kadmin.uid}`, roleDoc('kings-admin@test.local', 'hampton-vale', 'admin')), 'roles: a shop admin cannot move themselves to another shop');
 refused(await del(kadmin, `staff/${other.uid}`), 'roles: a shop admin cannot remove another shop’s login');
-refused(await put(kbarber, `staff/${kdesk.uid}`, roleDoc('kings-desk@test.local', 'kings', 'admin')), 'roles: a barber cannot promote anyone');
+refused(await put(kbarber, `@kings/staff/${kdesk.uid}`, roleDoc('kings-desk@test.local', 'kings', 'admin')), 'roles: a barber cannot promote anyone');
 allowed(await kingsStaff(kadmin), 'roles: the shop admin can list their own shop’s staff logins');
 refused(await allStaff(kadmin), 'roles: but not every login at every shop');
 refused(await kingsStaff(kbarber), 'roles: a barber cannot list logins');
@@ -295,48 +312,56 @@ allowed(await anySales(kadmin, KINGS), 'roles: the shop admin can open their own
 refused(await anySales(kadmin, BOARD), 'roles: but not another shop’s takings');
 refused(await anySales(kdesk, KINGS), 'roles: the front desk cannot open the takings');
 allowed(await anySales(owner, KINGS), 'roles: the owner can open every shop’s takings');
-allowed(await del(kadmin, `staff/${kdesk.uid}`), 'roles: the shop admin removes a login at their own shop');
+allowed(await del(kadmin, `@kings/staff/${kdesk.uid}`), 'roles: the shop admin removes a login at their own shop');
 refused(await patch(kdesk, KINGS, { note: 'again', updatedAt: now }, ['note', 'updatedAt']), 'roles: and that login can no longer run the queue');
 
 // ---------- each shop's own details ----------
-const info = (extra = {}) => ({ name: 'Kings Barbers', place: '1 High Street, Orton', phone: '01733 000000', hours: 'Mon to Sat 9 to 6', directionsUrl: '', updatedAt: now, ...extra });
-allowed(await put(owner, 'shops/kings', info()), 'shop details: the owner sets a shop’s name, address, phone and hours');
-allowed(await get(null, 'shops/kings'), 'shop details: anyone can read them');
-refused(await put(kadmin, 'shops/kings', info({ name: 'Mine' })), 'shop details: a shop admin cannot change them');
-refused(await put(a, 'shops/kings', info({ name: 'Hacked' })), 'shop details: a customer cannot change them');
-refused(await put(owner, 'shops/kings', info({ name: '' })), 'shop details: a shop must keep a name');
-refused(await put(owner, 'shops/kings', info({ owner: 'me' })), 'shop details: no extra fields');
-allowed(await put(owner, 'shops/new-shop', info({ status: 'setup', queue: 1, area: 'Orton', createdAt: now })), 'new shop: the super admin adds a shop, being set up');
-refused(await put(kadmin, 'shops/other-new', info({ status: 'setup' })), 'new shop: a shop admin cannot add one');
-refused(await put(a, 'shops/other-new', info({ status: 'setup' })), 'new shop: nor can a customer');
-refused(await put(owner, 'shops/ab', info()), 'new shop: its web address must be at least 3 characters');
-refused(await put(owner, 'shops/Bad_Name', info()), 'new shop: lower-case letters, numbers and dashes only');
-refused(await put(owner, 'shops/new-shop', info({ status: 'open' })), 'new shop: status is setup, live or paused');
-refused(await put(owner, 'shops/new-shop', info({ queue: 2 })), 'new shop: the online queue is on (1) or off (0)');
+const info = (extra = {}) => ({ name: 'Kings Barbers', place: '1 High Street, Orton', phone: '01733 000000', hours: 'Mon to Sat 9 to 6', directionsUrl: '', updatedAt: now, biz: 'kings', ...extra });
+shopIs('new-shop', 'kings');
+allowed(await put(owner, 'shops/kings', info()), 'shop details: the super admin sets them on the public list');
+refused(await put(owner, 'shops/kings', info({ biz: 'hampton-barbers' })), 'shop details: a shop never moves to another owner');
+refused(await put(owner, 'shops/stray', info({ biz: 'no-such-biz' })), 'shop details: a shop belongs to an owner that exists');
+refused(await put(owner, '@hampton-barbers/shops/kings', info()), 'shop details: and is never put in another owner’s database');
+refused(await put(kadmin, 'shops/kings', info({ name: 'Mine' })), 'shop details: a shop admin cannot change the public list');
+allowed(await put(owner, '@kings/shops/kings', info()), 'shop details: the owner sets a shop’s name, address, phone and hours');
+allowed(await get(null, '@kings/shops/kings'), 'shop details: anyone can read them');
+refused(await put(kadmin, '@kings/shops/kings', info({ name: 'Mine' })), 'shop details: a shop admin cannot change them');
+refused(await put(a, '@kings/shops/kings', info({ name: 'Hacked' })), 'shop details: a customer cannot change them');
+refused(await put(owner, '@kings/shops/kings', info({ name: '' })), 'shop details: a shop must keep a name');
+refused(await put(owner, '@kings/shops/kings', info({ owner: 'me' })), 'shop details: no extra fields');
+allowed(await put(owner, '@kings/shops/new-shop', info({ status: 'setup', queue: 1, area: 'Orton', createdAt: now })), 'new shop: the super admin adds a shop, being set up');
+refused(await put(kadmin, '@kings/shops/other-new', info({ status: 'setup' })), 'new shop: a shop admin cannot add one');
+refused(await put(a, '@kings/shops/other-new', info({ status: 'setup' })), 'new shop: nor can a customer');
+refused(await put(owner, '@kings/shops/ab', info()), 'new shop: its web address must be at least 3 characters');
+refused(await put(owner, '@kings/shops/Bad_Name', info()), 'new shop: lower-case letters, numbers and dashes only');
+refused(await put(owner, '@kings/shops/new-shop', info({ status: 'open' })), 'new shop: status is setup, live or paused');
+refused(await put(owner, '@kings/shops/new-shop', info({ queue: 2 })), 'new shop: the online queue is on (1) or off (0)');
 const nsStaff = await signUp('ns-barber@test.local');
-allowed(await put(owner, `staff/${nsStaff.uid}`, roleDoc('ns-barber@test.local', 'new-shop', 'barber', 'b1')), 'new shop: it can have staff logins');
+allowed(await put(owner, `@kings/staff/${nsStaff.uid}`, roleDoc('ns-barber@test.local', 'new-shop', 'barber', 'b1')), 'new shop: it can have staff logins');
 allowed(await put(nsStaff, 'boards/new-shop', Q.openToday(null, now)), 'new shop: its staff can open its queue while it is being set up');
 const ns = await signUp('ns-customer@test.local');
 allowed(await put(ns, `customers/${ns.uid}`, details('ns-customer@test.local')), 'new shop: a customer with details');
+allowed(await copy(ns, 'ns-customer@test.local', 'kings'), 'new shop: and a copy with its owner');
 const nsJoin = (who) => patch(who, 'boards/new-shop', { seq: 1, t: { [who.uid]: ticket(1) }, updatedAt: now }, ['seq', f(who.uid), 'updatedAt']);
 refused(await nsJoin(ns), 'new shop: customers cannot join while it is being set up');
-allowed(await put(owner, 'shops/new-shop', info({ status: 'live', queue: 0 })), 'new shop: the super admin makes it live, online queue off');
+allowed(await put(owner, '@kings/shops/new-shop', info({ status: 'live', queue: 0 })), 'new shop: the super admin makes it live, online queue off');
 refused(await nsJoin(ns), 'new shop: with the online queue off, customers cannot join from their phone');
-allowed(await put(owner, 'shops/new-shop', info({ status: 'live', queue: 1 })), 'new shop: online queue switched on');
+allowed(await put(owner, '@kings/shops/new-shop', info({ status: 'live', queue: 1 })), 'new shop: online queue switched on');
 allowed(await nsJoin(ns), 'new shop: now a customer can join');
-allowed(await put(owner, 'shops/new-shop', info({ status: 'paused', queue: 1 })), 'new shop: the super admin pauses it');
+allowed(await put(owner, '@kings/shops/new-shop', info({ status: 'paused', queue: 1 })), 'new shop: the super admin pauses it');
 const ns2 = await signUp('ns-customer2@test.local');
 await put(ns2, `customers/${ns2.uid}`, details('ns-customer2@test.local'));
+await copy(ns2, 'ns-customer2@test.local', 'kings');
 refused(await patch(ns2, 'boards/new-shop', { seq: 2, t: { [ns2.uid]: ticket(2) }, updatedAt: now }, ['seq', f(ns2.uid), 'updatedAt']), 'new shop: nobody new can join a paused shop');
 refused(await put(owner, 'boards/no-such-shop', Q.openToday(null, now)), 'new shop: a queue only for a shop that exists');
-refused(await del(owner, 'shops/kings'), 'shop details: they cannot be deleted');
+refused(await del(owner, '@kings/shops/kings'), 'shop details: they cannot be deleted');
 
 // ---------- member discount ----------
 const MEM = (uid) => `${KINGS}/members/${uid}`;
-allowed(await put(owner, 'shops/kings', info({ offer: 10 })), 'discount: the owner sets a member discount for a shop');
-refused(await put(owner, 'shops/kings', info({ offer: 80 })), 'discount: it cannot be more than 50 percent');
-refused(await put(owner, 'shops/kings', info({ offer: -1 })), 'discount: or less than nothing');
-refused(await put(kadmin, 'shops/kings', info({ offer: 25 })), 'discount: a shop admin cannot change it');
+allowed(await put(owner, '@kings/shops/kings', info({ offer: 10 })), 'discount: the owner sets a member discount for a shop');
+refused(await put(owner, '@kings/shops/kings', info({ offer: 80 })), 'discount: it cannot be more than 50 percent');
+refused(await put(owner, '@kings/shops/kings', info({ offer: -1 })), 'discount: or less than nothing');
+refused(await put(kadmin, '@kings/shops/kings', info({ offer: 25 })), 'discount: a shop admin cannot change it');
 refused(await put(a, MEM(a.uid), { at: now, pct: 10 }), 'discount: a customer cannot mark it themselves');
 refused(await put(other, MEM(a.uid), { at: now, pct: 10 }), 'discount: staff from another shop cannot record it here');
 refused(await put(kbarber, MEM(a.uid), { at: now, pct: 10, note: 'x' }), 'discount: no extra fields on the record');
@@ -357,7 +382,7 @@ refused(await putSale(kbarber, `${KINGS}/sales/d3`, kSale(kbarber, { disc: 'ten'
 
 // ---------- loyalty card and visit history ----------
 // Several writes in one save, as the website's finish-and-pay step does.
-const commit = (who, writes) => call('POST', `${DOCS}:commit`, { writes }, who?.token);
+const commit = (who, writes) => call('POST', commitUrl(KINGS), { writes }, who?.token);
 const upd = (path, data, mask) => ({ update: { name: NAME(path), fields: enc(data).mapValue.fields }, ...(mask ? { updateMask: { fieldPaths: mask }, currentDocument: { exists: true } } : {}) });
 const CARD = (uid) => `${KINGS}/loyalty/${uid}`;
 const VISIT = (uid, id) => `${CARD(uid)}/visits/${id}`;
@@ -369,11 +394,12 @@ const stampN = (who, uid, before, id, extra = {}) => commit(who, [
   upd(VISIT(uid, id), visit(who, extra)),
 ]);
 allowed(await put(a, `customers/${a.uid}`, details('a@test.local')), 'loyalty: customer a saves their details again');
+await copy(a, 'a@test.local', 'kings');
 refused(await put(a, CARD(a.uid), card0), 'loyalty: nobody can join while the shop has no loyalty card');
-refused(await put(owner, 'shops/kings', info({ offer: 10, loyalty: 1 })), 'loyalty: a card of one haircut is refused');
-refused(await put(owner, 'shops/kings', info({ offer: 10, loyalty: 40 })), 'loyalty: so is one of forty');
-refused(await put(kadmin, 'shops/kings', info({ offer: 10, loyalty: 6 })), 'loyalty: a shop admin cannot switch it on');
-allowed(await put(owner, 'shops/kings', info({ offer: 10, loyalty: 6 })), 'loyalty: the owner sets 6 paid haircuts for a free one');
+refused(await put(owner, '@kings/shops/kings', info({ offer: 10, loyalty: 1 })), 'loyalty: a card of one haircut is refused');
+refused(await put(owner, '@kings/shops/kings', info({ offer: 10, loyalty: 40 })), 'loyalty: so is one of forty');
+refused(await put(kadmin, '@kings/shops/kings', info({ offer: 10, loyalty: 6 })), 'loyalty: a shop admin cannot switch it on');
+allowed(await put(owner, '@kings/shops/kings', info({ offer: 10, loyalty: 6 })), 'loyalty: the owner sets 6 paid haircuts for a free one');
 refused(await put(anon, CARD(anon.uid), card0), 'loyalty: an anonymous sign-in cannot join');
 refused(await put(other, CARD(other.uid), card0), 'loyalty: an account without details cannot join');
 refused(await put(a, CARD(b.uid), card0), 'loyalty: a customer cannot make a card for someone else');
@@ -391,8 +417,9 @@ refused(await put(b, PHONE('07700900123'), { uid: b.uid, at: now }), 'by mobile:
 allowed(await get(kbarber, PHONE('07700900123')), 'by mobile: the shop’s barber finds a card by the exact number');
 refused(await get(other, PHONE('07700900123')), 'by mobile: someone outside the shop cannot');
 refused(await get(b, PHONE('07700900123')), 'by mobile: another customer cannot');
-refused(await call('GET', `${DOCS}/${KINGS}/loyaltyPhones`, undefined, kbarber.token), 'by mobile: staff cannot list the numbers');
+refused(await call('GET', url(`${KINGS}/loyaltyPhones`), undefined, kbarber.token), 'by mobile: staff cannot list the numbers');
 allowed(await put(c, `customers/${c.uid}`, details('c@test.local', { mobile: '+447700900456' })), 'by mobile: customer c gives a +44 number');
+await copy(c, 'c@test.local', 'kings', { mobile: '+447700900456' });
 allowed(await put(c, CARD(c.uid), card0), 'by mobile: c joins');
 refused(await put(c, PHONE('+447700900456'), { uid: c.uid, at: now }), 'by mobile: numbers are filed the UK way, not +44');
 allowed(await put(c, PHONE('07700900456'), { uid: c.uid, at: now }), 'by mobile: c’s +44 number is filed as 07…');
@@ -425,7 +452,7 @@ refused(await get(b, VISIT(a.uid, 'v3')), 'loyalty: another customer cannot');
 allowed(await patch(kbarber, VISIT(a.uid, 'v7'), { svc: 'Skin Fade + Beard Trim' }, ['svc']), 'loyalty: the barber corrects what they had, just after');
 refused(await patch(kdesk, VISIT(a.uid, 'v7'), { svc: 'Something else' }, ['svc']), 'loyalty: only the login that wrote it can correct it');
 refused(await patch(kbarber, VISIT(a.uid, 'v7'), { free: false }, ['free']), 'loyalty: a visit’s free mark cannot be changed afterwards');
-const list = (who, path) => call('GET', `${DOCS}/${path}`, undefined, who?.token);
+const list = (who, path) => call('GET', url(path), undefined, who?.token);
 allowed(await list(kadmin, `${KINGS}/loyalty`), 'loyalty: the shop admin can list the shop’s cards');
 refused(await list(kbarber, `${KINGS}/loyalty`), 'loyalty: a barber cannot list every card');
 refused(await list(a, `${KINGS}/loyalty`), 'loyalty: nor can a customer');
@@ -434,6 +461,7 @@ refused(await del(owner, CARD(a.uid)), 'loyalty: nor can the owner while it is i
 allowed(await del(a, VISIT(a.uid, 'v1')), 'loyalty: the customer can remove their visits');
 allowed(await del(a, CARD(a.uid)), 'loyalty: and leave the card');
 allowed(await put(b, `customers/${b.uid}`, details('b@test.local')), 'loyalty: customer b keeps their details');
+await copy(b, 'b@test.local', 'kings');
 allowed(await put(b, CARD(b.uid), { ...card0, at: now - 800 * 86400000, last: now - 800 * 86400000 }), 'loyalty: b joined long ago');
 allowed(await del(owner, CARD(b.uid)), 'loyalty: the owner removes a card unused for 24 months');
 const saleF = (who, extra = {}) => ({ shop: 'kings', day: '2026-12-17', at: Date.now(), b: 'b1', bn: 'Barber 1', chair: 1, n: 2, src: 'web', svc: 'Skin Fade', price: 0, pay: 'none', wait: 5, mins: 20, by: who.uid, ...extra });

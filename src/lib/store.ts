@@ -1,7 +1,6 @@
 // Where a shop's queue is kept. A real shop: Firebase (see cloud.ts). A demo on one device:
 // this browser's storage. This file has no Firebase code, so ordinary page loads stay light.
 import { cleanBoard, exampleBoard, londonDay, openToday, type Board, type TicketState } from './board';
-import { APP } from './app';
 import { cleanRules, cleanSale, type PayRules, type Sale } from './sales';
 
 export const BOARD_KEY = 'hb-board-v2';   // this device's copy of each shop's queue (demo use)
@@ -57,7 +56,7 @@ export function setLocalName(shop: string, id: string, name: string | null) {
   sameTab.forEach((cb) => cb());
 }
 
-// ---------- the published copy, read without loading Firebase ----------
+// ---------- published records, read without loading Firebase (see also boards.ts) ----------
 type Wire = Record<string, unknown>;
 const dec = (v: Wire): unknown => {
   if ('integerValue' in v) return Number(v.integerValue);
@@ -68,27 +67,15 @@ const dec = (v: Wire): unknown => {
   if ('arrayValue' in v) return (((v.arrayValue as Wire).values ?? []) as Wire[]).map(dec);
   return null;
 };
-export async function fetchBoards(): Promise<Record<string, Board> | null> {
-  if (!PROJECT_ID) return null;
-  try {
-    const host = useEmulator() ? `http://127.0.0.1:${emulatorPorts().fs}` : 'https://firestore.googleapis.com';
-    const r = await fetch(`${host}/v1/projects/${PROJECT_ID}/databases/(default)/documents/boards?pageSize=300`, { cache: 'no-store' });
-    if (!r.ok) return lastBoards();
-    const out: Record<string, Board> = {};
-    for (const d of ((await r.json()).documents ?? []) as { name: string; fields?: Wire }[]) {
-      out[d.name.split('/').pop()!] = cleanBoard(dec({ mapValue: { fields: d.fields ?? {} } }));
-    }
-    if (APP) write(LAST_BOARDS, out);
-    return out;
-  } catch {
-    return lastBoards();
-  }
-}
-// The phone app keeps the last queues it saw, to show without internet (with a notice saying so).
-const LAST_BOARDS = 'cq-app-boards';
-function lastBoards(): Record<string, Board> | null {
-  const kept = APP ? read<Record<string, unknown>>(LAST_BOARDS) : null;
-  return kept ? Object.fromEntries(Object.entries(kept).map(([id, b]) => [id, cleanBoard(b)])) : null;
+export const fields = (f: unknown) => dec({ mapValue: { fields: f ?? {} } }) as Record<string, unknown>;
+// Where a database's records are read from. ChairQueue's own records (the list of shops and their
+// owners) are in the main database; each shop owner (business) has a database of their own, named
+// after the business. Empty when this copy of the site is not connected.
+export function docsUrl(biz = '(default)'): string {
+  if (!PROJECT_ID) return '';
+  let host = 'https://firestore.googleapis.com';
+  try { if (typeof location !== 'undefined' && useEmulator()) host = `http://127.0.0.1:${emulatorPorts().fs}`; } catch { /* not in a browser */ }
+  return `${host}/v1/projects/${PROJECT_ID}/databases/${biz === '(default)' ? biz : encodeURIComponent(biz)}/documents`;
 }
 
 // ---------- which copy a screen should show ----------

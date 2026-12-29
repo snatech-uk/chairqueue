@@ -6,20 +6,19 @@
 // is worked out by functions/queue/alerts.js, the same code the website uses (src/lib/alerts.ts).
 //
 // The address is deleted as soon as the ticket is over, and never kept past the day.
-import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions/v2';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import https from 'node:https';
 import webpush from 'web-push';
+import { allBiz, bizOf, CORS, isShopId, ownerDb, realAccount } from './databases.js';
+import { walletMoved, WALLET_SECRETS } from './wallet.js';
 import { cleanBoard, londonDay } from './queue/board.js';
 import { planAlert, liveState, liveMoved } from './queue/alerts.js';
 
-// Made when first used: index.js sets the app up after this file has been loaded.
-let store = null;
-const db = () => (store ??= getFirestore());
 const VAPID_PRIVATE = defineSecret('VAPID_PRIVATE');
 // The public half of the key pair; the website has the same one (src/lib/push.ts).
 const VAPID_PUBLIC = 'BHVJyNo9txQvWLLndDpE2JVdAhMXHH5WGuuEw3KU0d_i8Xkg8nSiOw8LgUXAMiQe8V9a3C2j3LHQRO9Z9YHcF5U';
@@ -106,12 +105,13 @@ async function sendWeb(ref, a, alert) {
 }
 
 // Checks every phone waiting for alerts at one shop, and sends what is due.
-async function alertShop(shop, boardData) {
-  const alerts = await db().collection('boards').doc(shop).collection('alerts').get();
+async function alertShop(biz, shop) {
+  const db = ownerDb(biz), at = db.collection('boards').doc(shop);
+  const alerts = await at.collection('alerts').get();
   if (alerts.empty) return;
   const now = Date.now();
   const today = londonDay(now);
-  const raw = boardData === undefined ? (await db().collection('boards').doc(shop).get()).data() : boardData;
+  const raw = (await at.get()).data();
   const board = raw ? cleanBoard(raw) : null;
   for (const d of alerts.docs) {
     // The ticket is over (finished, left, lapsed) or is from another day: delete the address.
@@ -121,7 +121,7 @@ async function alertShop(shop, boardData) {
       continue;
     }
     // Claim the alert first, so two checks running at once can never send it twice.
-    const due = await db().runTransaction(async (tx) => {
+    const due = await db.runTransaction(async (tx) => {
       const cur = await tx.get(d.ref);
       if (!cur.exists) return null;
       const a = cur.data();
@@ -139,22 +139,27 @@ async function alertShop(shop, boardData) {
   }
 }
 
-// Straight away when anything changes in a shop's queue (a call, a finish, a break)...
-export const turnAlerts = onDocumentWritten(
-  { document: 'boards/{shop}', region: 'europe-west2', secrets: [VAPID_PRIVATE], maxInstances: 5, retry: false },
-  async (event) => {
-    // Only shops can have a board (the database rules see to that), so every board is a shop.
-    await alertShop(event.params.shop, event.data?.after?.exists ? event.data.after.data() : null);
-  },
-);
+// Straight away when anything changes in a shop's queue (a call, a finish, a break): the phone or
+// desk that made the change says so. Google's database triggers have to name one database each when
+// they are deployed, and shop owners are added at any time, so this is a call instead. It only ever
+// sends what is due by the queue as saved, once, so calling it needlessly does nothing.
+export const queueMoved = onCall({ region: 'europe-west2', cors: CORS, secrets: [VAPID_PRIVATE, ...WALLET_SECRETS], maxInstances: 5 }, async (request) => {
+  if (!realAccount(request)) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const { shop, uid } = request.data ?? {};
+  const biz = isShopId(shop) ? await bizOf(shop) : null;
+  if (!biz) throw new HttpsError('invalid-argument', 'Which shop?');
+  await Promise.all([alertShop(biz, shop), typeof uid === 'string' && /^[\w-]{1,128}$/.test(uid) ? walletMoved(shop, uid) : null]);
+  return { ok: true };
+});
 
 // ...and every minute, because the time left also runs down while nothing changes.
 export const turnAlertsTick = onSchedule(
   { schedule: 'every 1 minutes', region: 'europe-west2', timeZone: 'Europe/London', secrets: [VAPID_PRIVATE], maxInstances: 1, retryCount: 0 },
   async () => {
-    // Every shop with a queue, including the ones the super admin has added since.
-    const boards = await db().collection('boards').listDocuments();
-    for (const b of boards) await alertShop(b.id, undefined);
+    // Every shop with a queue, in every shop owner's database. One that fails never stops the rest.
+    await Promise.all((await allBiz()).map(async (biz) => {
+      try { for (const b of await ownerDb(biz).collection('boards').listDocuments()) await alertShop(biz, b.id); }
+      catch (e) { logger.error('turn alerts: one shop owner missed', { biz, why: String(e?.message ?? e).slice(0, 200) }); }
+    }));
   },
 );
-

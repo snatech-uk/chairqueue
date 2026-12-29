@@ -1,10 +1,11 @@
 // Talking to Claude, the AI service made by Anthropic, for Ask AI and for drafting replies to
 // reviews. Off until SNA Tech has an Anthropic account (docs/ask-ai.md says how): ASK_AI=1 in
-// functions/.env.hampton-barbers and the secret ANTHROPIC_API_KEY. Without them the other
+// functions/.env.chairqueue and the secret ANTHROPIC_API_KEY. Without them the other
 // functions still deploy. Nothing sent or answered is stored or logged here.
 import Anthropic from '@anthropic-ai/sdk';
 import { defineSecret } from 'firebase-functions/params';
-import { db, stop, whole } from './callers.js';
+import { stop, whole } from './callers.js';
+import { main, ownerDb } from './databases.js';
 
 export const AI_ON = process.env.ASK_AI === '1';
 export const AI_KEY = AI_ON ? defineSecret('ANTHROPIC_API_KEY') : null;
@@ -15,6 +16,8 @@ const DEFAULT_CAP = 200;  // questions a shop can ask in a month unless the supe
 const SUPER_CAP = 1000;   // and the super admin's own
 const SUPER = '_super';   // where the super admin's own questions are counted (never a shop's id)
 
+// A shop's count is in its owner's database; the super admin's own is in the main one.
+const countRef = (biz, key, month) => (key === SUPER ? main() : ownerDb(biz)).doc(`aiShops/${key}/months/${month}`);
 const monthKey = (now) => new Date(now).toISOString().slice(0, 7);
 const monthEnd = (now) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
 
@@ -23,8 +26,8 @@ const monthEnd = (now) => { const d = new Date(now); return Date.UTC(d.getUTCFul
 export async function reserve(who, shop, now) {
   const key = who.kind === 'super' ? SUPER : shop;
   const cap = who.kind === 'super' ? SUPER_CAP : whole(who.shops[shop]?.askCap, 1, 5000, DEFAULT_CAP);
-  const ref = db().doc(`aiShops/${key}/months/${monthKey(now)}`);
-  const used = await db().runTransaction(async (tx) => {
+  const ref = countRef(who.shops[shop]?.biz, key, monthKey(now));
+  const used = await ref.firestore.runTransaction(async (tx) => {
     const n = whole((await tx.get(ref)).get('n'), 0, 1e9, 0);
     if (n >= cap) throw stop('resource-exhausted', 'cap', 'The monthly limit is reached.');
     tx.set(ref, { n: n + 1, until: monthEnd(now) }, { merge: true });
@@ -33,13 +36,16 @@ export async function reserve(who, shop, now) {
   return { ref, used, cap };
 }
 // Afterwards: what it cost, and the question given back when no answer came.
-export const settle = (slot, cost, answered) => db().runTransaction(async (tx) => {
+export const settle = (slot, cost, answered) => slot.ref.firestore.runTransaction(async (tx) => {
   const d = await tx.get(slot.ref);
   tx.set(slot.ref, { cost: whole(d.get('cost'), 0, 1e15, 0) + Math.round(cost), ...(answered ? {} : { n: Math.max(0, whole(d.get('n'), 0, 1e9, 0) - 1) }) }, { merge: true });
 });
-export async function usageOf(shops, month) {
-  const refs = [...shops, SUPER].map((s) => db().doc(`aiShops/${s}/months/${month}`));
-  return (await db().getAll(...refs)).map((d, i) => ({ shop: shops[i] ?? 'the super admin', questions: whole(d.get('n'), 0, 1e9, 0), dollars: (whole(d.get('cost'), 0, 1e15, 0) / 1e6).toFixed(2) }));
+// `reach` is { id: shop data }.
+export async function usageOf(reach, month) {
+  return Promise.all([...Object.keys(reach), SUPER].map(async (key) => {
+    const d = await countRef(reach[key]?.biz, key, month).get();
+    return { shop: key === SUPER ? 'the super admin' : key, questions: whole(d.get('n'), 0, 1e9, 0), dollars: (whole(d.get('cost'), 0, 1e15, 0) / 1e6).toFixed(2) };
+  }));
 }
 
 const spent = (u) => (u?.input_tokens ?? 0) * PRICE.input + (u?.output_tokens ?? 0) * PRICE.output + (u?.cache_creation_input_tokens ?? 0) * PRICE.cacheWrite + (u?.cache_read_input_tokens ?? 0) * PRICE.cacheRead;

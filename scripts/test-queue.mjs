@@ -5,9 +5,9 @@
 import puppeteer from 'puppeteer-core';
 import { readFile, stat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { addLogin, renameBarber } from './harness.mjs';
+import { newAccount, url, addLogin, renameBarber } from './harness.mjs';
 
-const DIST = path.resolve(process.env.HB_DIST ?? 'dist'), ORIGIN = 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
+const DIST = path.resolve(process.env.HB_DIST ?? 'dist-test'), ORIGIN = 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
 const OUT = path.resolve(process.argv[2] ?? '.check');
 await mkdir(OUT, { recursive: true });
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
@@ -69,7 +69,7 @@ const giveDetails = async (pg, name, mobile = '07700 900123') => {
   await setValue(pg, '[data-profile-form] input[name=mobile]', mobile);
   await submit(pg, '[data-profile-form]');
 };
-const readQueue = async () => { const d = await (await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/boards/hampton-vale', { headers: { Authorization: 'Bearer owner' } })).json(); return { seq: Number(d.fields?.seq?.integerValue ?? 0), online: d.fields?.online?.booleanValue }; };
+const readQueue = async () => { const d = await (await fetch(url('boards/hampton-vale'), { headers: { Authorization: 'Bearer owner' } })).json(); return { seq: Number(d.fields?.seq?.integerValue ?? 0), online: d.fields?.online?.booleanValue }; };
 const joinStep = (pg) => pg.waitForSelector('#join-dialog [data-step="join"]:not([hidden])', { timeout: 15000 });
 // Take a ticket: a new customer signs up on the way, a returning one goes straight through,
 // and on the demo queue (nobody signed in anywhere) a first name is all it takes.
@@ -86,12 +86,8 @@ const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true };
 const LAPTOP = { width: 1366, height: 900 };
 const TV = { width: 1920, height: 1080 };
 
-const made = await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ email: 'owner@test.local', password: 'test-pass-1', returnSecureToken: true }),
-})).json();
+const made = await (await newAccount('owner@test.local')).json();
 // The site's owner (the super admin), as on the real project.
-await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/site?documentId=owner', { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { uid: { stringValue: made.localId } } }) });
 
 try {
   // ---------- the queue desk: sign in, open the day, name a barber, add walk-ins ----------

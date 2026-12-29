@@ -17,4 +17,7 @@ const guide = stripTypeScriptTypes(readFileSync('src/data/guides.ts', 'utf8'), {
 const alone = guide.replace(/^import \{ shops \} from '\.\/site';$/m, "const shops = [{ name: 'your shop' }];");
 if (alone === guide) throw new Error('src/data/guides.ts no longer imports shops the way this script expects');
 writeFileSync('functions/queue/guides.js', `// Made by scripts/functions-lib.mjs from src/data/guides.ts. Do not edit: change the .ts file.\n${alone}`);
-console.log('functions/queue: board.js, alerts.js, sales.js, guides.js');
+// A new shop owner's database gets its rules from the server (functions/owners.js).
+mkdirSync('functions/rules', { recursive: true });
+writeFileSync('functions/rules/owner.rules', readFileSync('rules/owner.rules', 'utf8'));
+console.log('functions/queue: board.js, alerts.js, sales.js, guides.js; functions/rules: owner.rules');

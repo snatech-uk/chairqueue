@@ -4,8 +4,8 @@
 //   firebase emulators:exec --only auth,firestore --project hampton-barbers "node scripts/test-account.mjs"
 import { mkdirSync } from 'node:fs';
 import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, PHONE } from './harness.mjs';
+import { seedStaff } from './where.mjs';
 
-const DOCS = 'http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents';
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const OUT = '.check';
 mkdirSync(OUT, { recursive: true });
@@ -20,9 +20,8 @@ const browser = await launch();
 try {
   // The owner, and one barber login at Kings, as the owner would have set them up.
   const owner = await (await newAccount('owner@test.local')).json();
-  await fetch(`${DOCS}/site?documentId=owner`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ fields: { uid: str(owner.localId) } }) });
   const barber = await (await newAccount('omar@test.local', 'barber-pass-1')).json();
-  await fetch(`${DOCS}/staff?documentId=${barber.localId}`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ fields: { email: str('omar@test.local'), name: str('Omar'), shop: str('kings'), b: str('b1'), role: str('barber'), at: int(Date.now()) } }) });
+  await seedStaff(barber.localId, { email: 'omar@test.local', name: 'Omar', shop: 'kings', b: 'b1', role: 'barber', at: Date.now() });
 
   // ---------- a new customer, starting on the front page ----------
   const ctx = await browser.createBrowserContext();

@@ -9,43 +9,39 @@
 //   barber, desk   the fixed roles
 //   kings    the shop owner of another shop
 import * as Q from '../src/lib/board.ts';
+import { ADMIN as KEY, AUTH, P, enc, name as NAME, root, url, seed, seedBusiness, seedShop, seedStaff, seedSuper, shopIs } from './where.mjs';
 
-const P = 'hampton-barbers';
-const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
-const DOCS = `http://127.0.0.1:8080/v1/projects/${P}/databases/(default)/documents`;
-const NAME = (p) => `projects/${P}/databases/(default)/documents/${p}`;
+const commitUrl = (path) => url(path).replace(/\/documents\/.*$/, '/documents:commit');
 const res = [];
 const ok = (c, label, detail = '') => res.push(`${c ? 'PASS' : 'FAIL'}  ${label}${!c && detail ? ': ' + detail : ''}`);
 const allowed = (status, label) => ok(status === 200, label, `got ${status}`);
 const refused = (status, label) => ok(status === 401 || status === 403, label, `got ${status}`);
-const enc = (v) => v === null ? { nullValue: null }
-  : typeof v === 'boolean' ? { booleanValue: v }
-  : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v })
-  : typeof v === 'string' ? { stringValue: v }
-  : Array.isArray(v) ? { arrayValue: { values: v.map(enc) } }
-  : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } };
 const call = async (method, url, body, token) => (await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined })).status;
 const signUp = async (email) => {
   const j = await (await fetch(`${AUTH}/accounts:signUp?key=fake`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'test-pass-1', returnSecureToken: true }) })).json();
   return { token: j.idToken, uid: j.localId, email };
 };
 const ADMIN = { token: 'owner' }; // the emulator's administrator: seeds data past the rules
-const put = (who, path, data) => call('POST', `${DOCS}:commit`, { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields } }] }, who?.token);
-const patch = (who, path, data, mask) => call('POST', `${DOCS}:commit`, { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields }, updateMask: { fieldPaths: mask }, currentDocument: { exists: true } }] }, who?.token);
-const get = (who, path) => call('GET', `${DOCS}/${path}`, undefined, who?.token);
-const del = (who, path) => call('DELETE', `${DOCS}/${path}`, undefined, who?.token);
-const list = (who, shop) => call('POST', `${DOCS}:runQuery`, { structuredQuery: { from: [{ collectionId: 'staff' }], where: { fieldFilter: { field: { fieldPath: 'shop' }, op: 'EQUAL', value: { stringValue: shop } } } } }, who?.token);
+const put = (who, path, data) => call('POST', commitUrl(path), { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields } }] }, who?.token);
+const patch = (who, path, data, mask) => call('POST', commitUrl(path), { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields }, updateMask: { fieldPaths: mask }, currentDocument: { exists: true } }] }, who?.token);
+const get = (who, path) => call('GET', url(path), undefined, who?.token);
+const del = (who, path) => call('DELETE', url(path), undefined, who?.token);
+const list = (who, shop) => call('POST', `${root(shop === 'kings' ? 'kings' : 'hampton-barbers')}:runQuery`, { structuredQuery: { from: [{ collectionId: 'staff' }], where: { fieldFilter: { field: { fieldPath: 'shop' }, op: 'EQUAL', value: { stringValue: shop } } } } }, who?.token);
 const now = Date.now();
 
 const [sup, owner, co, lead, money, barber, desk, kings, cust, newbie] = await Promise.all(['super', 'owner', 'co', 'lead', 'money', 'barber', 'desk', 'kings', 'cust', 'newbie'].map((n) => signUp(`${n}@perm.test`)));
 const login = (who, role, extra = {}) => ({ email: who.email, name: who.email.split('@')[0], shop: 'hampton-vale', b: '', role, at: now, ...extra });
 
 // ---------- seed: the super admin, Hampton's signed agreement and its shop owner ----------
-await put(ADMIN, 'site/owner', { uid: sup.uid });
-await put(ADMIN, 'shops/hampton-vale', { name: 'Hampton Barbers', place: 'x', phone: '', hours: '', directionsUrl: '', status: 'live', queue: 1, loyalty: 6, offer: 0, updatedAt: now });
+await seedSuper(sup.uid, ['hampton-barbers', 'kings']);
+await seedBusiness('hampton-barbers');
+await seedBusiness('kings');
+await seedShop('kings', 'kings', { name: 'Kings' });
+await seedShop('hampton-vale', 'hampton-barbers', { name: 'Hampton Barbers', place: 'x', phone: '', hours: '', directionsUrl: '', status: 'live', queue: 1, loyalty: 6, offer: 0, updatedAt: now });
 await put(ADMIN, 'agreements/a1', { shop: 'hampton-vale', status: 'active', signed: { uid: owner.uid, email: owner.email, name: 'Owner' } });
-allowed(await put(sup, `staff/${owner.uid}`, login(owner, 'admin', { agreement: 'a1' })), 'super admin makes the signed partner the shop owner');
-allowed(await put(sup, `staff/${kings.uid}`, login(kings, 'desk', { shop: 'kings' })), 'super admin adds a login at another shop');
+refused(await put(sup, `staff/${owner.uid}`, login(owner, 'admin', { agreement: 'a1' })), 'no browser makes a shop owner, not even the super admin’s (the server does)');
+await seedStaff(owner.uid, login(owner, 'admin', { agreement: 'a1' }));
+allowed(await put(sup, `@kings/staff/${kings.uid}`, login(kings, 'desk', { shop: 'kings' })), 'super admin adds a login at another shop');
 
 // ---------- the shop owner builds their team ----------
 allowed(await put(owner, `staff/${co.uid}`, login(co, 'coadmin')), 'shop owner makes a co-admin (full access)');
@@ -98,7 +94,7 @@ refused(await patch(lead, board, { mode: 'busy', updatedAt: now }, ['mode', 'upd
 allowed(await patch(co, board, { mode: 'busy', updatedAt: now }, ['mode', 'updatedAt']), 'a co-admin can change the settings');
 allowed(await patch(owner, board, { note: 'Back at 2pm', updatedAt: now }, ['note', 'updatedAt']), 'the shop owner can change the settings');
 refused(await patch(kings, board, { online: false, updatedAt: now }, ['online', 'updatedAt']), 'another shop’s login cannot touch this queue');
-const salesQ = (who) => call('POST', `${DOCS}/boards/hampton-vale:runQuery`, { structuredQuery: { from: [{ collectionId: 'sales' }] } }, who.token);
+const salesQ = (who) => call('POST', `${url('boards/hampton-vale')}:runQuery`, { structuredQuery: { from: [{ collectionId: 'sales' }] } }, who.token);
 allowed(await salesQ(money), 'a reports-only login can read the takings');
 allowed(await salesQ(co), 'a co-admin can read the takings');
 refused(await salesQ(desk), 'the front desk cannot read the takings');
@@ -109,10 +105,9 @@ refused(await get(desk, 'boards/hampton-vale/private/pay'), 'the front desk cann
 
 // ---------- every shop has its own price list ----------
 const priced = (name) => ({ json: JSON.stringify([{ name: 'Cuts', items: [{ name, price: '£15', note: '' }] }]), updatedAt: now });
-await put(ADMIN, 'shops/kings', { name: 'Kings', status: 'live', queue: 1, updatedAt: now });
 allowed(await put(owner, 'menus/hampton-vale', priced('Gents Cut')), 'the shop owner publishes their own shop’s prices');
 allowed(await put(co, 'menus/hampton-vale', priced('Skin Fade')), 'a co-admin can change their shop’s prices');
-allowed(await put(owner, 'site/menu', priced('Gents Cut')), 'Hampton’s owner keeps Hampton’s older list in step (for its own website)');
+refused(await put(owner, 'site/menu', priced('Gents Cut')), 'the one list from before shops had their own is gone');
 refused(await put(kings, 'site/menu', priced('Hacked')), 'another shop cannot touch Hampton’s older list');
 refused(await put(desk, 'menus/hampton-vale', priced('Cheap')), 'the front desk cannot change prices (no prices permission)');
 refused(await put(barber, 'menus/hampton-vale', priced('Cheap')), 'a barber cannot change prices');
@@ -133,13 +128,16 @@ allowed(await get(null, 'site/template'), 'anyone can read the default template'
 await del(ADMIN, `staff/${newbie.uid}`);
 
 // ---------- customers' details: only for a customer this shop is serving ----------
-await put(ADMIN, `customers/${cust.uid}`, { name: 'Sam', email: cust.email, mobile: '07700900123', at: now, seen: now });
-refused(await get(desk, `customers/${cust.uid}`), 'staff cannot open a customer who is not in their queue');
-refused(await get(kings, `customers/${cust.uid}`), 'another shop cannot open the customer either');
+await put(ADMIN, `@hampton-barbers/customers/${cust.uid}`, { name: 'Sam', email: cust.email, mobile: '07700900123', at: now, seen: now });
+refused(await get(desk, `@hampton-barbers/customers/${cust.uid}`), 'staff cannot open a customer who is not in their queue');
+refused(await get(kings, `@hampton-barbers/customers/${cust.uid}`), 'another shop cannot open the customer either');
 await patch(ADMIN, board, { t: { [cust.uid]: { n: 1, s: 'here', at: now, eta: 0, src: 'web' } } }, ['t.`' + cust.uid + '`']);
-allowed(await get(desk, `customers/${cust.uid}`), 'once the customer is in the queue, the desk can open their record to ring them');
-refused(await get(kings, `customers/${cust.uid}`), 'but another shop still cannot');
-refused(await get(money, `customers/${cust.uid}`), 'nor can a login that does not work the queue');
+allowed(await get(desk, `@hampton-barbers/customers/${cust.uid}`), 'once the customer is in the queue, the desk can open their record to ring them');
+refused(await get(kings, `@hampton-barbers/customers/${cust.uid}`), 'but another shop still cannot');
+await put(ADMIN, `customers/${cust.uid}`, { name: 'Sam', email: cust.email, mobile: '07700900123', at: now, seen: now, biz: ['hampton-barbers'] });
+refused(await get(desk, `customers/${cust.uid}`), 'and no shop can open the customer’s ChairQueue account itself');
+refused(await get(owner, `customers/${cust.uid}`), 'not even the shop owner');
+refused(await get(money, `@hampton-barbers/customers/${cust.uid}`), 'nor can a login that does not work the queue');
 
 console.log(res.join('\n'));
 console.log(`\n${res.filter((r) => r.startsWith('PASS')).length} of ${res.length} passed`);

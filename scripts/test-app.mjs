@@ -6,14 +6,17 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, ORIGIN, PHONE } from './harness.mjs';
 import { seedBusy } from './seed-busy.mjs';
+import { seedBusiness, seedShop } from './where.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.check', 'app');
 await mkdir(OUT, { recursive: true });
-const { uid, now, put, DOCS, ADMIN } = await seedBusy();
-const exists = async (p) => (await fetch(`${DOCS}/${p}`, { headers: ADMIN })).ok;
+const { uid, now, put, url, ADMIN } = await seedBusy();
+const exists = async (p) => (await fetch(url(p), { headers: ADMIN })).ok;
 // A shop added after this copy of the app was made: it has no page of its own in the app.
-await put('shops/new-town-cuts', { name: 'New Town Cuts', area: 'New Town', place: '1 High Street, New Town', phone: '', hours: '', directionsUrl: '', status: 'live', queue: 1, loyalty: 0, offer: 0, tryOn: 0, tryCap: 0, website: '', updatedAt: now, lat: 52.6, lng: -0.3 });
-await put('shops/not-ready', { name: 'Not Ready Barbers', area: '', place: '', phone: '', hours: '', directionsUrl: '', status: 'setup', queue: 1, updatedAt: now });
+await seedBusiness('new-town', { name: 'New Town Cuts' });
+await seedBusiness('not-ready', { name: 'Not Ready Barbers' });
+await seedShop('new-town-cuts', 'new-town', { name: 'New Town Cuts', area: 'New Town', place: '1 High Street, New Town', phone: '', hours: '', directionsUrl: '', status: 'live', queue: 1, loyalty: 0, offer: 0, tryOn: 0, tryCap: 0, website: '', updatedAt: now, lat: 52.6, lng: -0.3 });
+await seedShop('not-ready', 'not-ready', { name: 'Not Ready Barbers', area: '', place: '', phone: '', hours: '', directionsUrl: '', status: 'setup', queue: 1, updatedAt: now });
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
 await put('boards/new-town-cuts', { v: 2, day, online: true, seq: 0, avg: 20, mode: 'auto', note: '', done: 0, updatedAt: now, call: null, obs: { m: 0, k: 0 }, staff: { b1: { name: 'Zed', chair: 1, on: true, brk: false, done: 0 } }, t: {} });
 
@@ -83,7 +86,7 @@ try {
   await shot(C, '8-delete');
   await submit(C, '[data-del-form]');
   ok(await waitText(C, '[data-status]', /have been deleted/, 20000), 'the account is deleted', `${await txt(C, '[data-del-msg]')} ${await txt(C, '[data-status]')}`);
-  ok(!(await exists(`customers/${uid.sam}`)) && !(await exists(`boards/hampton-vale/loyalty/${uid.sam}`)), 'the details and the loyalty card are gone');
+  ok(!(await exists(`customers/${uid.sam}`)) && !(await exists(`@hampton-barbers/customers/${uid.sam}`)) && !(await exists(`boards/hampton-vale/loyalty/${uid.sam}`)), 'the details and the loyalty card are gone');
 
   // ---------- the shop owner ----------
   const O = await open(await browser.createBrowserContext(), '/signin/?emulator', PHONE, 'owner');

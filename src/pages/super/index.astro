@@ -73,7 +73,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 <script>
   import { siteOrigin } from '../../lib/app';
   import { boardView, londonDay, openToday, type Board } from '../../lib/board';
-  import { CONNECTED, emulatorPorts, esc, useEmulator } from '../../lib/store';
+  import { CONNECTED, esc } from '../../lib/store';
   import { money } from '../../lib/sales';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { shopInfo, rememberShop, knownShopIds, paintShops, bizOf, business, businessIds, rememberBusiness, type ShopInfo } from '../../lib/shops';
@@ -400,11 +400,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     });
 
     // ---------- businesses ----------
-    const businessExists = async (biz: string) => {
-      const project = import.meta.env.PUBLIC_FB_PROJECT_ID;
-      const host = useEmulator() ? `http://127.0.0.1:${emulatorPorts().fs}` : 'https://firestore.googleapis.com';
-      try { return (await fetch(`${host}/v1/projects/${project}/databases/(default)/documents/businesses/${encodeURIComponent(biz)}`)).ok; } catch { return false; }
-    };
     const bizForm = $<HTMLFormElement>('[data-add-biz]');
     const bizMsg = $('[data-biz-msg]');
     const bizId = $<HTMLInputElement>('input[name=id]', bizForm);
@@ -418,19 +413,22 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       const prices = f.get('prices') === 'shared' ? 'shared' : 'shop';
       const tell = (t: string) => { bizMsg.textContent = t; bizMsg.hidden = !t; };
       if (!name) return tell('The business needs a name.');
-      if (id.length < 3 || id.length > 40 || !api.SHOP_ID.test(id)) return tell('The id needs 3 to 40 lower-case letters, numbers and dashes.');
+      if (id.length < 4 || id.length > 40 || !api.SHOP_ID.test(id) || !/^[a-z]/.test(id)) return tell('The id needs 4 to 40 lower-case letters, numbers and dashes, starting with a letter.');
       if (businessIds().includes(id)) return tell('There is already a business with that id. Pick another.');
-      tell('Adding…');
+      tell('Adding, and making its own database. This can take a few minutes: keep this page open…');
+      const go = bizForm.querySelector<HTMLButtonElement>('button[type=submit], button:not([type])');
+      if (go) go.disabled = true;
       try {
-        await api.saveBusiness(id, { name, prices }, true);
+        await api.addBusiness(id, { name, prices });
         rememberBusiness(id, { name, prices });
         bizForm.reset(); bizTyped = false;
         bizPick.value = id;
         tell(`Added ${name}. Now add its first shop below.`);
         $<HTMLDetailsElement>('[data-new-shop]').open = true;
       } catch (err) {
-        tell((err as { code?: string }).code === 'biz-taken' ? 'There is already a business with that id. Pick another.' : api.denied(err) ? 'Only the super admin can add a business.' : 'Could not add the business. Check the connection and try again.');
+        tell(/already-exists/.test(String((err as { code?: string }).code)) ? 'There is already a business with that id. Pick another.' : api.denied(err) ? 'Only the super admin can add a business.' : 'Could not add the business. Check the connection and press Add again: it carries on from where it stopped.');
       }
+      if (go) go.disabled = false;
     });
     cards.addEventListener('submit', async (e) => {
       const f = (e.target as HTMLElement).closest<HTMLFormElement>('[data-biz-form]');
@@ -443,10 +441,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       const tell = (t: string) => { msg.textContent = t; msg.hidden = !t; };
       if (!b.name) return tell('The business needs a name.');
       try {
-        const isNew = !(await businessExists(biz));
-        await api.saveBusiness(biz, b, isNew);
-        // A shop from before businesses (its own business, same id) is now filed under it.
-        if (isNew && ids.includes(biz)) await api.setShopBusiness(biz, biz).catch(() => { /* already filed */ });
+        await api.saveBusiness(biz, b);
         rememberBusiness(biz, b);
         tell(b.prices === 'shared' ? 'Saved. All its shops now use one price list: edit it from any of its shops’ Prices.' : 'Saved.');
       } catch (err) { tell(api.denied(err) ? 'Only the super admin can change a business.' : 'Could not save. Check the connection and try again.'); }
@@ -480,9 +475,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       tell('Adding…');
       try {
         const d = { name: g('name'), area: g('area'), place: g('place'), phone: g('phone'), hours: g('hours') };
-        // Hampton and other shops from before businesses are a business of their own (their own id):
-        // a shop added to one of those first gives the older shop its business record.
-        if (!(await businessExists(biz))) { await api.saveBusiness(biz, { name: business(biz).name, prices: 'shop' }, true); await api.setShopBusiness(biz, biz).catch(() => { /* not a shop */ }); }
         await api.createShop(id, d, biz);
         // The new shop gets its own copy of the default price list, which it then changes as it likes.
         await api.saveShopMenu(id, (await fetchTemplate()).menu).catch(() => { /* it shows the template until it publishes its own */ });

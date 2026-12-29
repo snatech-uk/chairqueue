@@ -2,7 +2,7 @@
 // src/data/site.ts; the super admin can change them in the owner's panel, and they are then
 // read from the database by every page. A copy is kept on the device so pages do not flicker.
 import { shops as START, allShops } from '../data/site';
-import { read, write, useEmulator, emulatorPorts } from './store';
+import { docsUrl, read, write } from './store';
 
 // `offer` is the member discount on a customer's first visit to this shop, in percent (0 = none).
 // `tryOn` says whether haircut try-on is switched on at this shop (0 = off, anything else = on);
@@ -13,8 +13,8 @@ import { read, write, useEmulator, emulatorPorts } from './store';
 // `status` is 'setup' (being onboarded), 'live' or 'paused'; `queue` is 1 while customers can
 // join the queue from their phone (0 = walk-ins at the desk only). Both are the super admin's.
 export type ShopStatus = 'setup' | 'live' | 'paused';
-// `biz` is the business (shop owner's company) the shop belongs to. A shop from before businesses
-// existed is a business of its own, with the shop's id.
+// `biz` is the business (shop owner's company) the shop belongs to, and the name of the database
+// that holds everything about it.
 export type ShopInfo = { name: string; place: string; phone: string; hours: string; directionsUrl: string; offer: number; tryOn: number; tryCap: number; askAi: number; askCap: number; reviews: number; loyalty: number; status: ShopStatus; queue: number; area: string; website: string; biz: string; geo?: [number, number] | null };
 const KEY = 'hb-shops-v1';
 const FIELDS = ['name', 'place', 'phone', 'hours', 'directionsUrl'] as const;
@@ -48,7 +48,7 @@ export function shopInfo(id: string): ShopInfo {
   return {
     name: pick('name'), place: pick('place'), phone: pick('phone'), hours: pick('hours'), directionsUrl: pick('directionsUrl'), offer: pct(o.offer), tryOn: upTo(o.tryOn, 20), tryCap: upTo(o.tryCap, 5000), askAi: o.askAi ? 1 : 0, askCap: upTo(o.askCap, 5000), reviews: o.reviews ? 1 : 0, loyalty: stampsOf(o.loyalty),
     status: o.status ? statusOf(o.status) : (d.status ?? 'live'), queue: o.queue === 0 ? 0 : 1, area: typeof o.area === 'string' ? o.area : d.area, website: typeof o.website === 'string' ? o.website : '',
-    biz: typeof o.biz === 'string' && o.biz ? o.biz : id, geo: geoOf(o.geo) ?? (d.id === id ? d.geo : null),
+    biz: typeof o.biz === 'string' && o.biz ? o.biz : (d.id === id && d.biz) || id, geo: geoOf(o.geo) ?? (d.id === id ? d.geo : null),
   };
 }
 export const shopName = (id: string) => shopInfo(id).name;
@@ -77,11 +77,9 @@ export function paintShops(root: ParentNode = document) {
 
 const dec = (v: Record<string, unknown>) => ('stringValue' in v ? String(v.stringValue) : '');
 export async function loadShops(): Promise<boolean> {
-  const project = import.meta.env.PUBLIC_FB_PROJECT_ID;
-  if (!project) return false;
+  if (!docsUrl()) return false;
   try {
-    const host = useEmulator() ? `http://127.0.0.1:${emulatorPorts().fs}` : 'https://firestore.googleapis.com';
-    const r = await fetch(`${host}/v1/projects/${project}/databases/(default)/documents/shops?pageSize=300`, { cache: 'no-store' });
+    const r = await fetch(`${docsUrl()}/shops?pageSize=300`, { cache: 'no-store' });
     if (!r.ok) return false;
     const next: Record<string, Partial<ShopInfo>> = {};
     for (const d of ((await r.json()).documents ?? []) as { name: string; fields?: Record<string, Record<string, unknown>> }[]) {
@@ -103,7 +101,7 @@ export async function loadShops(): Promise<boolean> {
     }
     let names: Record<string, Business> = {};
     try {
-      const rb = await fetch(`${host}/v1/projects/${project}/databases/(default)/documents/businesses?pageSize=300`, { cache: 'no-store' });
+      const rb = await fetch(`${docsUrl()}/businesses?pageSize=300`, { cache: 'no-store' });
       if (rb.ok) for (const d of ((await rb.json()).documents ?? []) as { name: string; fields?: Record<string, Record<string, unknown>> }[]) {
         names[d.name.split('/').pop()!] = { name: d.fields?.name ? dec(d.fields.name).slice(0, 60) : '', prices: d.fields?.prices && dec(d.fields.prices) === 'shared' ? 'shared' : 'shop' };
       }
@@ -117,6 +115,13 @@ export async function loadShops(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+// Waits until it is known which owner a shop belongs to (a shop added since this copy of the site
+// was built, opened on a device that has never seen it, has to be looked up first).
+let looking: Promise<boolean> | null = null;
+export async function shopReady(shop: string): Promise<void> {
+  if (saved[shop]?.biz || START.some((s) => s.id === shop && s.biz)) return;
+  await (looking ??= loadShops().finally(() => { looking = null; }));
 }
 // Called once on every page: paint from the device's copy, then again if the database differs.
 export function startShops() {

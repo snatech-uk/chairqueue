@@ -2,20 +2,21 @@
 // barbers, the three shops' details, and a customer account or two.
 import { renameBarber, open, signIn, waitText, setValue, submit, tap, sleep, newAccount } from '../harness.mjs';
 import { LAPTOP } from './kit.mjs';
+import { ADMIN, bizOf, P, seedBusiness, seedShop, url } from '../where.mjs';
+export { ADMIN, url };
 
-export const DOCS = 'http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents';
-export const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 export const str = (v) => ({ stringValue: v }), int = (v) => ({ integerValue: String(v) });
 export const BARBERS = { b1: 'Danny', b2: 'Ali', b3: 'Marcus' };
 
 export async function customer(email, name, mobile = '07700900123') {
   const made = await (await newAccount(email)).json();
-  await fetch(`${DOCS}/customers/${made.localId}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: { name: str(name), email: str(email), mobile: str(mobile), at: int(1), seen: int(Date.now()) } }) });
+  await fetch(url(`customers/${made.localId}`), { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: { name: str(name), email: str(email), mobile: str(mobile), at: int(1), seen: int(Date.now()) } }) });
   return made.localId;
 }
 export async function shops({ offer = 10, tryOn = 9 } = {}) {
   for (const [id, nm, o, t] of [['hampton-vale', 'Hampton Barbers', offer, tryOn], ['kings', 'Kings Barbers', 0, 3], ['rivergate', 'Rivergate Barbers', 0, 3]]) {
-    await fetch(`${DOCS}/shops/${id}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: { name: str(nm), place: str(''), phone: str(''), hours: str(''), directionsUrl: str(''), offer: int(o), tryOn: int(t), tryCap: int(0), updatedAt: int(Date.now()) } }) });
+    if (id !== 'rivergate') await seedBusiness(bizOf(id), { name: nm });
+    await seedShop(id, bizOf(id), { name: nm, place: '', offer: o, tryOn: t, tryCap: 0 });
   }
 }
 
@@ -75,7 +76,7 @@ export async function seedSales(shop = 'hampton-vale') {
   const now = Date.now();
   const sales = S.exampleSales(shop, staff, SERVICES, now, londonDay(now), 35).map((x) => ({ ...x, id: x.id.replace(/^ex-/, 'seed-') }));
   const enc = (v) => typeof v === 'number' ? { integerValue: String(Math.round(v)) } : { stringValue: String(v) };
-  const base = 'projects/hampton-barbers/databases/(default)/documents';
+  const base = `projects/${P}/databases/${bizOf(shop)}/documents`;
   for (let i = 0; i < sales.length; i += 300) {
     const writes = sales.slice(i, i + 300).map((x) => ({ update: { name: `${base}/boards/${shop}/sales/${x.id}`, fields: Object.fromEntries(Object.entries(x).map(([k, v]) => [k, enc(v)])) } }));
     await fetch(`http://127.0.0.1:8080/v1/${base}:commit`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ writes }) });

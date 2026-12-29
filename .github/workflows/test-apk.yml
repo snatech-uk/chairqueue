@@ -13,10 +13,10 @@ permissions:
 
 env:
   # The website's public Firebase settings (the same ones every visitor's browser receives).
-  PUBLIC_FB_API_KEY: AIzaSyBieWB6paoMMxxXxWKJftEMikhtxYtyHrY
-  PUBLIC_FB_AUTH_DOMAIN: hampton-barbers.firebaseapp.com
-  PUBLIC_FB_PROJECT_ID: hampton-barbers
-  PUBLIC_FB_APP_ID: '1:417065897522:web:ef6406bf8269a6731cf62b'
+  PUBLIC_FB_API_KEY: AIzaSyAr8uHsBy35mmpOdHKvzj7sdrxX-4W66L4
+  PUBLIC_FB_AUTH_DOMAIN: chairqueue.firebaseapp.com
+  PUBLIC_FB_PROJECT_ID: chairqueue
+  PUBLIC_FB_APP_ID: '1:777729163182:web:77cb5ce5da4e57ce03923f'
 
 jobs:
   apk:

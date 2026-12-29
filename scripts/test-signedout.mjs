@@ -37,7 +37,6 @@ const browser = await launch();
 try {
   // The site's owner, as on the real project.
   const made = await (await newAccount('owner@test.local')).json();
-  await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/site?documentId=owner', { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { uid: { stringValue: made.localId } } }) });
   ok(pages.length >= 13, `found every published page (${pages.length})`, pages.join(' '));
   for (const f of forwards) {
     const html = await (await import('node:fs/promises')).readFile(path.join(DIST, f, 'index.html'), 'utf8');

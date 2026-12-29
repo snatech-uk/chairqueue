@@ -6,8 +6,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, editBoard, PHONE, LAPTOP } from './harness.mjs';
 
-const P = 'hampton-barbers';
-const DOCS = `http://127.0.0.1:8080/v1/projects/${P}/databases/(default)/documents`;
+import { bizOf, P, url } from './where.mjs';
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const FN = `http://127.0.0.1:5001/${P}/europe-west2/tryOn`;
 const MONTH = new Date().toISOString().slice(0, 7);
@@ -36,9 +35,9 @@ const enc = (v) => typeof v === 'number' ? { integerValue: String(Math.round(v))
 const fields = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, enc(v)]));
 const dec = (v) => 'integerValue' in v ? Number(v.integerValue) : 'stringValue' in v ? v.stringValue : 'booleanValue' in v ? v.booleanValue
   : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, x]) => [k, dec(x)])) : null;
-const put = (path, o, headers = ADMIN) => fetch(`${DOCS}/${path}`, { method: 'PATCH', headers, body: JSON.stringify({ fields: fields(o) }) });
-const get = async (path, headers = ADMIN) => { const r = await fetch(`${DOCS}/${path}`, { headers }); const d = await r.json(); return { status: r.status, data: d.fields ? dec({ mapValue: { fields: d.fields } }) : null, raw: JSON.stringify(d) }; };
-const del = (path, headers = ADMIN) => fetch(`${DOCS}/${path}`, { method: 'DELETE', headers });
+const put = (path, o, headers = ADMIN) => fetch(url(path), { method: 'PATCH', headers, body: JSON.stringify({ fields: fields(o) }) });
+const get = async (path, headers = ADMIN) => { const r = await fetch(url(path), { headers }); const d = await r.json(); return { status: r.status, data: d.fields ? dec({ mapValue: { fields: d.fields } }) : null, raw: JSON.stringify(d) }; };
+const del = (path, headers = ADMIN) => fetch(url(path), { method: 'DELETE', headers });
 const as = (token) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
 const account = async (email) => { const a = await (await newAccount(email)).json(); return { uid: a.localId, token: a.idToken }; };
 const member = async (email, name = 'Sam') => { const a = await account(email); await put(`customers/${a.uid}`, { name, email, mobile: '07700900123', at: 1, seen: Date.now() }); return a; };
@@ -47,6 +46,9 @@ const call = async (token, data) => {
   const j = await r.json().catch(() => ({}));
   return { status: r.status, result: j.result, code: j.error?.status, reason: j.error?.details?.reason };
 };
+// A shop is on ChairQueue's list and in its owner's database; both are written, as the site does.
+const putShop = async (id, d) => { for (const db of ['', bizOf(id)]) await put(`@${db}/shops/${id}`, { ...d, biz: bizOf(id) }); };
+const putBoth = async (id, d, headers) => { const a = await put(`shops/${id}`, { ...d, biz: bizOf(id) }, headers), b = await put(`@${bizOf(id)}/shops/${id}`, { ...d, biz: bizOf(id) }, headers); return { status: a.status === b.status ? a.status : `${a.status}/${b.status}` }; };
 const shopDoc = (name, tryOn, tryCap = 0) => ({ name, place: '', phone: '', hours: '', directionsUrl: '', offer: 0, tryOn, tryCap, updatedAt: Date.now() });
 const good = { shop: 'hampton-vale', top: 'buzz', sides: 'no-fade', beard: 'keep', image: photo, consent: true };
 const mine = (uid) => get(`tryonUsers/${uid}/months/all`);
@@ -71,10 +73,9 @@ try {
 
   // ---------- setting up: an owner, and the shops ----------
   const owner = await account('owner@test.local');
-  await fetch(`${DOCS}/site?documentId=owner`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ fields: { uid: { stringValue: owner.uid } } }) });
-  await put('shops/hampton-vale', shopDoc('Hampton Barbers', 1));
-  await put('shops/kings', shopDoc('Kings Barbers', 1, 1));
-  await put('shops/rivergate', shopDoc('Rivergate Barbers', 0));
+  await putShop('hampton-vale', shopDoc('Hampton Barbers', 1));
+  await putShop('kings', shopDoc('Kings Barbers', 1, 1));
+  await putShop('rivergate', shopDoc('Rivergate Barbers', 0));
 
   // ---------- who may use it ----------
   let r = await call(null, good);
@@ -179,16 +180,16 @@ try {
   ok((await get(`tryonShops/hampton-vale/months/${MONTH}`, as(owner.token))).status === 200, 'rules: the owner can see how many pictures a shop has made');
   ok((await get(`tryonShops/hampton-vale/months/${MONTH}`, as(sam.token))).status === 403, 'rules: a customer cannot');
   ok((await put(`tryonShops/hampton-vale/months/${MONTH}`, { n: 0, until: 1 }, as(owner.token))).status === 403, 'rules: nobody can change a shop’s count by hand, not even the owner');
-  ok((await put('shops/kings', shopDoc('Kings Barbers', 1, 100), as(owner.token))).status === 200, 'rules: the owner can switch try-on on and set a shop’s monthly limit');
-  ok((await put('shops/kings', shopDoc('Kings Barbers', 21, 100), as(owner.token))).status === 403 && (await put('shops/kings', shopDoc('Kings Barbers', 1, 5001), as(owner.token))).status === 403, 'rules: but not with a value out of range or a limit above 5000 pictures');
-  ok((await put('shops/kings', shopDoc('Kings Barbers', 1, 100), as(sam.token))).status === 403, 'rules: a customer cannot switch try-on on');
+  ok((await putBoth('kings', shopDoc('Kings Barbers', 1, 100), as(owner.token))).status === 200, 'rules: the owner can switch try-on on and set a shop’s monthly limit');
+  ok((await putBoth('kings', shopDoc('Kings Barbers', 21, 100), as(owner.token))).status === 403 && (await putBoth('kings', shopDoc('Kings Barbers', 1, 5001), as(owner.token))).status === 403, 'rules: but not with a value out of range or a limit above 5000 pictures');
+  ok((await putBoth('kings', shopDoc('Kings Barbers', 1, 100), as(sam.token))).status === 403, 'rules: a customer cannot switch try-on on');
   ok((await put(`boards/hampton-vale/names/${sam.uid}`, { name: 'Sam', at: Date.now(), want: 'Skin fade, textured crop' }, as(sam.token))).status === 200, 'rules: a customer can add the haircut they want to their own ticket');
   ok((await put(`boards/hampton-vale/names/${sam.uid}`, { name: 'Sam', at: Date.now(), want: 'x'.repeat(81) }, as(sam.token))).status === 403, 'rules: but not a long message');
   ok((await put(`boards/hampton-vale/names/${alex.uid}`, { name: 'Alex', at: Date.now(), want: 'Buzz cut' }, as(sam.token))).status === 403, 'rules: and not on someone else’s ticket');
   await del(`boards/hampton-vale/names/${sam.uid}`);
 
   // ---------- the websites and the queue page ----------
-  await put('shops/kings', shopDoc('Kings Barbers', 1, 0));
+  await putShop('kings', shopDoc('Kings Barbers', 1, 0));
   await del(`tryonShops/kings/months/${MONTH}`);
   const shown = (pg, sel) => pg.$eval(sel, (e) => e.getBoundingClientRect().height > 0 && !e.closest('[hidden]')).catch(() => false);
   const stepIs = (pg, name, ms = 20000) => pg.waitForFunction((n) => { const el = document.querySelector(`[data-step="${n}"]`); return el && !el.hidden; }, { timeout: ms }, name).then(() => true, () => false);
@@ -309,11 +310,11 @@ try {
   await submit(Q, '[data-join-form]');
   await Q.waitForFunction(() => { const t = document.querySelector('[data-ticket]'); return t && !t.hidden; }, { timeout: 20000 });
   let named = null;
-  for (let i = 0; i < 20 && !named?.want; i++) { await sleep(400); const all = await (await fetch(`${DOCS}/boards/kings/names?pageSize=20`, { headers: ADMIN })).json(); named = (all.documents ?? []).map((d) => dec({ mapValue: { fields: d.fields } }))[0] ?? null; }
+  for (let i = 0; i < 20 && !named?.want; i++) { await sleep(400); const all = await (await fetch(`${url('boards/kings/names')}?pageSize=20`, { headers: ADMIN })).json(); named = (all.documents ?? []).map((d) => dec({ mapValue: { fields: d.fields } }))[0] ?? null; }
   ok(named?.name === 'Jo' && named?.want === 'French crop, mid fade', 'want: joining the queue passes the haircut to the shop with the first name', JSON.stringify(named));
 
   // The customer arrives; the barber's own screen shows what they want, before and after calling them.
-  const joId = Object.keys((await (await fetch(`${DOCS}/boards/kings`, { headers: ADMIN })).json()).fields.t.mapValue.fields)[0];
+  const joId = Object.keys((await (await fetch(url('boards/kings'), { headers: ADMIN })).json()).fields.t.mapValue.fields)[0];
   await editBoard({ [`t.\`${joId}\`.s`]: 'here', [`t.\`${joId}\`.arr`]: Date.now() }, 'kings');
   const B = await open(own, '/barber/?shop=kings&emulator', PHONE, 'barber');
   await B.waitForSelector('[data-me="b1"]', { timeout: 20000 });
@@ -340,7 +341,7 @@ try {
   await setValue(S, `${form} input[name=tryCap]`, '40');
   await submit(S, form);
   ok(await waitText(S, `${form} .u-savebar__msg`, /^(Saved|Published)/), 'owner: switches try-on on for a shop', await txt(S, `${form} .u-savebar__msg`));
-  const saved = (await get('shops/rivergate')).data;
+  const saved = (await get('@kings/shops/rivergate')).data;
   ok(saved?.tryOn === 1 && saved?.tryCap === 40 && saved?.name === 'Rivergate Barbers', 'owner: the setting is saved with the shop’s other details', JSON.stringify(saved));
   const on = await open(visitor, '/try/rivergate/?emulator', PHONE, 'try-now-on');
   ok(await stepIs(on, 'paid'), 'owner: the shop’s try-on page now opens, and a member who has used all three sees the paid message there too');

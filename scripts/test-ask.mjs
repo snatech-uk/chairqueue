@@ -1,4 +1,4 @@
-// Ask AI and Google reviews: who may use them, the seal between businesses, the monthly limit,
+// Ask AI and Google reviews: who may use them, the seal between shop owners, the monthly limit,
 // what is (and is not) sent to the AI service, connecting a Google profile safely, and both
 // screens end to end. Claude and Google are replaced by stand-ins started here, so nothing real
 // is asked, answered or posted.   npm run test:ask   (after npm run build:test)
@@ -8,8 +8,8 @@ import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, 
 import { londonDay } from '../functions/queue/board.js';
 import { addDays } from '../functions/queue/sales.js';
 import { Names, redact } from '../functions/private.js';
+import { bizOf, P, seedBusiness, seedStaff, seedSuper, shopIs, url } from './where.mjs';
 
-const P = 'hampton-barbers', DOCS = `http://127.0.0.1:8080/v1/projects/${P}/databases/(default)/documents`;
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const MONTH = new Date().toISOString().slice(0, 7), TODAY = londonDay(Date.now());
 
@@ -56,8 +56,15 @@ const google = await listen(5897, (req, res, raw) => {
 const enc = (v) => typeof v === 'number' ? { integerValue: String(Math.round(v)) } : typeof v === 'boolean' ? { booleanValue: v }
   : v && typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } } : { stringValue: String(v) };
 const dec = (v) => 'integerValue' in v ? Number(v.integerValue) : 'stringValue' in v ? v.stringValue : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, x]) => [k, dec(x)])) : v.booleanValue;
-const put = async (path, o, who) => (await fetch(`${DOCS}/${path}`, { method: 'PATCH', headers: who ? { ...ADMIN, Authorization: `Bearer ${who.token}` } : ADMIN, body: JSON.stringify({ fields: enc(o).mapValue.fields }) })).status;
-const get = async (path, who) => { const r = await fetch(`${DOCS}/${path}`, { headers: who ? { Authorization: `Bearer ${who.token}` } : ADMIN }); const d = await r.json(); return { status: r.status, data: d.fields ? dec({ mapValue: { fields: d.fields } }) : null, raw: JSON.stringify(d) }; };
+const save = async (path, o, who) => (await fetch(url(path), { method: 'PATCH', headers: who ? { ...ADMIN, Authorization: `Bearer ${who.token}` } : ADMIN, body: JSON.stringify({ fields: enc(o).mapValue.fields }) })).status;
+// A shop is on ChairQueue's list and in its owner's database; both are written, as the site does.
+const put = async (path, o, who) => {
+  const shop = /^shops\/(.+)$/.exec(path)?.[1];
+  if (!shop) return save(path, o, who);
+  const d = { ...o, biz: bizOf(shop) }, got = [await save(`@/${path}`, d, who), await save(`@${bizOf(shop)}/${path}`, d, who)];
+  return got[0] === got[1] ? got[0] : got.join('/');
+};
+const get = async (path, who) => { const r = await fetch(url(path), { headers: who ? { Authorization: `Bearer ${who.token}` } : ADMIN }); const d = await r.json(); return { status: r.status, data: d.fields ? dec({ mapValue: { fields: d.fields } }) : null, raw: JSON.stringify(d) }; };
 const account = async (email) => { const a = await (await newAccount(email)).json(); return { uid: a.localId, token: a.idToken, email }; };
 const fn = (name) => async (who, data) => {
   const r = await fetch(`http://127.0.0.1:5001/${P}/europe-west2/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(who ? { Authorization: `Bearer ${who.token}` } : {}) }, body: JSON.stringify({ data }) });
@@ -68,7 +75,7 @@ const askFn = fn('askAi'), rev = fn('googleReviews');
 const ask = (who, shop, text, more = {}) => askFn(who, { shop, talk: [{ who: 'me', text }], ...more });
 const shopDoc = (name, more = {}) => ({ name, place: '1 High St', phone: '01733 000000', hours: 'Mon to Sat 9 to 6', directionsUrl: '', updatedAt: Date.now(), status: 'live', queue: 1, ...more });
 const login = (a, role, shop, name = 'Someone') => ({ name, email: a.email, role, shop, b: '', at: Date.now() });
-const count = async (key) => (await get(`aiShops/${key}/months/${MONTH}`)).data ?? { n: 0, cost: 0 };
+const count = async (key) => (await get(`${key === '_super' ? '@/' : ''}aiShops/${key}/months/${MONTH}`)).data ?? { n: 0, cost: 0 };
 const sale = (day, b, bn, price, pay, more = {}) => ({ shop: 'x', day, at: Date.parse(`${day}T11:30:00Z`), b, bn, chair: 1, n: 1, src: 'desk', svc: 'Skin Fade', price, pay, wait: 10, mins: 20, by: 'uid-by-SECRET', ...more });
 const board = (staff) => ({ v: 2, day: TODAY, online: true, seq: 3, staff, t: {}, avg: 20, obs: { m: 0, k: 0 }, done: 0, mode: 'auto', note: '', updatedAt: Date.now() });
 const man = (name, chair) => ({ name, chair, on: true, brk: false, done: 0 });
@@ -88,14 +95,16 @@ const man = (name, chair) => ({ name, chair, on: true, brk: false, done: 0 });
 const browser = await launch();
 try {
   const sup = await account('owner@test.local'), a = await account('aowner@test.local'), b = await account('bowner@test.local'), co = await account('co@test.local'), cust = await account('cust@test.local');
-  await put('site/owner', { uid: sup.uid });
-  await put('businesses/biz-a', { name: 'A Ltd', prices: 'shop', updatedAt: 1 });
-  await put('shops/a-north', shopDoc('A North', { biz: 'biz-a', askAi: 1, askCap: 0, reviews: 1 }));
-  await put('shops/a-south', shopDoc('A South', { biz: 'biz-a' }));
-  await put('shops/b-high', shopDoc('B High', { askAi: 1, reviews: 1 })); // from before businesses: a business of its own
-  await put(`staff/${a.uid}`, login(a, 'admin', 'a-north', 'Asha'));
-  await put(`staff/${b.uid}`, login(b, 'admin', 'b-high', 'Bo'));
-  await put(`staff/${co.uid}`, login(co, 'coadmin', 'a-north'));
+  await seedSuper(sup.uid, ['biz-a', 'biz-b']);
+  await seedBusiness('biz-a', { name: 'A Ltd' });
+  await seedBusiness('biz-b', { name: 'B Ltd' });
+  shopIs('a-north', 'biz-a'); shopIs('a-south', 'biz-a'); shopIs('b-high', 'biz-b');
+  await put('shops/a-north', shopDoc('A North', { askAi: 1, askCap: 0, reviews: 1 }));
+  await put('shops/a-south', shopDoc('A South', {}));
+  await put('shops/b-high', shopDoc('B High', { askAi: 1, reviews: 1 }));
+  await seedStaff(a.uid, login(a, 'admin', 'a-north', 'Asha'));
+  await seedStaff(b.uid, login(b, 'admin', 'b-high', 'Bo'));
+  await seedStaff(co.uid, login(co, 'coadmin', 'a-north'));
   await put('boards/a-north', board({ b1: man('Imran', 1), b2: man('Will', 2) }));
   await put('boards/a-south', board({ b1: man('Southerner', 1) }));
   await put('boards/b-high', board({ b1: man('Rival', 1) }));
@@ -111,10 +120,15 @@ try {
   // ---------- who may ask ----------
   for (const [who, shop, why, label] of [
     [null, 'a-north', 'signin', 'nobody signed in'], [cust, 'a-north', 'who', 'a customer'], [co, 'a-north', 'who', 'a co-admin (only the shop owner has it)'],
-    [a, 'b-high', 'shop', 'another business’s shop'], [a, '', 'shop', 'an owner asking for every shop'], [a, 'a-south', 'off', 'the owner’s own shop with it off'], [a, '../site', 'shop', 'a made-up shop id'],
+    [a, 'b-high', 'shop', 'another owner’s shop'], [a, '', 'shop', 'an owner asking for every shop'], [a, 'a-south', 'off', 'the owner’s own shop with it off'], [a, '../site', 'shop', 'a made-up shop id'],
   ]) { const r = await ask(who, shop, 'Hello'); ok(r.why === why, `ask: refused for ${label}`, JSON.stringify(r)); }
+  // Someone whose login note names another owner's database, but who is not on the staff list there.
+  await save(`@/logins/${cust.uid}`, { biz: 'biz-b', shop: 'b-high', role: 'admin' });
+  ok((await ask(cust, 'b-high', 'Hello')).why === 'who', 'seal: the owner’s own staff list decides, not the note of whose login it is');
   ok(sent.length === 0, 'ask: none of those reached the AI service');
   ok((await ask(a, 'a-north', '   ')).why === 'question' && (await ask(a, 'a-north', 'x'.repeat(4001))).why === 'long' && (await count('a-north')).n === 0, 'ask: an empty or over-long question is refused and not counted');
+
+  ok((await get('@/shops/a-north')).data.biz === 'biz-a' && !(await get('@/boards/a-north')).data && !(await get('@biz-b/boards/a-north')).data, 'seal: a shop’s figures are only in its own owner’s database');
 
   // ---------- an answer, with a look-up ----------
   script = [{ use: ['takings', { from: Y, to: TODAY, group_by: 'barber' }] }, { text: 'Barber A took £20.' }];
@@ -156,7 +170,7 @@ try {
   t = await look(sup, '', 'takings', { from: TODAY, to: TODAY, group_by: 'shop' });
   ok(t.data.rows.length === 3, 'super admin: every shop at once', t.raw);
   t = await look(sup, 'a-north', 'list_shops', {});
-  ok(t.data.map((s) => s.id).sort().join() === 'a-north,a-south', 'super admin: with a shop chosen, that business only', t.raw);
+  ok(t.data.map((s) => s.id).sort().join() === 'a-north,a-south', 'super admin: with a shop chosen, that owner’s shops only', t.raw);
   t = await look(sup, '', 'ask_usage', {});
   ok(t.data.find((x) => x.shop === 'a-north').questions > 1, 'super admin: how much each shop has asked', t.raw);
   ok((await count('_super')).n === 3, 'super admin: their questions are counted apart, never against a shop');
@@ -177,14 +191,14 @@ try {
   await put('shops/b-high', shopDoc('B High', { askAi: 1, askCap: 2, reviews: 1 }));
   const three = await Promise.all([1, 2, 3].map(() => ask(b, 'b-high', 'Hi')));
   ok(three.filter((x) => x.why === 'cap').length === 1 && (await count('b-high')).n === 2, 'limit: three at once against a limit of two, one is refused', JSON.stringify(three));
-  await put('shops/a-north', shopDoc('A North', { biz: 'biz-a', askAi: 1, reviews: 1, status: 'paused' }));
+  await put('shops/a-north', shopDoc('A North', { askAi: 1, reviews: 1, status: 'paused' }));
   ok((await ask(a, 'a-north', 'Hi')).why === 'off', 'off: a paused shop has no Ask AI');
-  await put('shops/a-north', shopDoc('A North', { biz: 'biz-a', askAi: 0, reviews: 1 }));
+  await put('shops/a-north', shopDoc('A North', { askAi: 0, reviews: 1 }));
   ok((await ask(a, 'a-north', 'Hi')).why === 'off', 'off: switching it off takes effect at the next question');
 
   // ---------- connecting Google ----------
   const start = async (who, shop) => new URL((await rev(who, { action: 'start', shop })).url);
-  for (const [who, shop, why, label] of [[null, 'a-north', 'signin', 'nobody signed in'], [co, 'a-north', 'who', 'a co-admin'], [a, 'b-high', 'shop', 'another business’s shop'], [a, 'a-south', 'off', 'a shop with it off'], [a, '', 'shop', 'no shop']]) {
+  for (const [who, shop, why, label] of [[null, 'a-north', 'signin', 'nobody signed in'], [co, 'a-north', 'who', 'a co-admin'], [a, 'b-high', 'shop', 'another owner’s shop'], [a, 'a-south', 'off', 'a shop with it off'], [a, '', 'shop', 'no shop']]) {
     r = await rev(who, { action: 'start', shop });
     ok(r.why === why, `reviews: refused for ${label}`, JSON.stringify(r));
   }
@@ -194,7 +208,7 @@ try {
   let state = u.searchParams.get('state');
   ok((await rev(b, { action: 'finish', code: 'ok', state })).why === 'state' && (await rev(a, { action: 'finish', code: 'ok', state })).why === 'state', 'reviews: a connection started by one person cannot be finished by another, and is then spent');
   state = (await start(a, 'a-north')).searchParams.get('state');
-  await put(`gbpStates/${createHash('sha256').update(state).digest('hex')}`, { uid: a.uid, shop: 'a-north', until: Date.now() - 1 });
+  await save(`@/gbpStates/${createHash('sha256').update(state).digest('hex')}`, { uid: a.uid, shop: 'a-north', until: Date.now() - 1 });
   ok((await rev(a, { action: 'finish', code: 'ok', state })).why === 'state', 'reviews: a connection left for too long is refused');
   g.scope = 'openid';
   state = (await start(a, 'a-north')).searchParams.get('state');
@@ -209,9 +223,10 @@ try {
   r = await rev(a, { action: 'choose', shop: 'a-north', profile: 'accounts/1/locations/11' });
   ok(r.profile?.name === 'North Shop', 'reviews: the shop’s profile is chosen', JSON.stringify(r));
   const link = await get('gbpLinks/a-north');
+  ok(!(await get('@/gbpLinks/a-north')).data, 'reviews: the connection is kept in the owner’s database, not the main one');
   ok(!link.raw.includes('refresh-SECRET') && link.data.key.length > 40, 'reviews: Google’s key is stored encrypted');
   for (const who of [a, sup, cust]) ok((await get('gbpLinks/a-north', who)).status === 403, 'rules: no login can read a Google connection, not even the super admin');
-  ok((await get('gbpStates/x', a)).status === 403 && (await put('gbpLinks/a-north', { key: 'x' }, a)) === 403, 'rules: or write one');
+  ok((await get('@/gbpStates/x', a)).status === 403 && (await save('gbpLinks/a-north', { key: 'x' }, a)) === 403, 'rules: or write one');
 
   // ---------- reading and answering ----------
   r = await rev(a, { action: 'list', shop: 'a-north' });
@@ -220,7 +235,7 @@ try {
   ok((await rev(b, { action: 'list', shop: 'a-north' })).why === 'shop', 'seal: another shop owner cannot read them');
   ok((await rev(b, { action: 'post', shop: 'a-north', review: 'rev_1', text: 'Hi' })).why === 'shop', 'seal: or answer them');
   ok((await rev(a, { action: 'draft', shop: 'a-north', stars: 2, text: 'x' })).why === 'ai-off', 'draft: needs Ask AI on as well');
-  await put('shops/a-north', shopDoc('A North', { biz: 'biz-a', askAi: 1, reviews: 1 }));
+  await put('shops/a-north', shopDoc('A North', { askAi: 1, reviews: 1 }));
   script = [{ text: 'Sorry you waited.' }];
   const cb = (await count('a-north')).n;
   r = await rev(a, { action: 'draft', shop: 'a-north', stars: 2, text: REVIEWS[0].comment, name: 'Priya Patel' });
@@ -240,10 +255,10 @@ try {
 
   // ---------- the rules ----------
   ok((await get(`aiShops/a-north/months/${MONTH}`, sup)).status === 200 && (await get(`aiShops/a-north/months/${MONTH}`, a)).status === 403, 'rules: only the super admin reads the counts');
-  ok((await put(`aiShops/a-north/months/${MONTH}`, { n: 0 }, a)) === 403 && (await put(`aiShops/a-north/months/${MONTH}`, { n: 0 }, sup)) === 403, 'rules: nobody can change a count');
-  ok((await put('shops/a-south', shopDoc('A South', { biz: 'biz-a', askAi: 1, askCap: 50, reviews: 1 }), a)) === 403, 'rules: a shop owner cannot switch it on for themselves');
-  ok((await put('shops/a-south', shopDoc('A South', { biz: 'biz-a', askAi: 1, askCap: 50, reviews: 1 }), sup)) === 200 && (await put('shops/a-south', shopDoc('A South', { biz: 'biz-a', askAi: 2 }), sup)) === 403 && (await put('shops/a-south', shopDoc('A South', { biz: 'biz-a', askCap: 5001 }), sup)) === 403, 'rules: the super admin can, within range');
-  await put('shops/a-south', shopDoc('A South', { biz: 'biz-a' }));
+  ok((await save(`aiShops/a-north/months/${MONTH}`, { n: 0 }, a)) === 403 && (await save(`aiShops/a-north/months/${MONTH}`, { n: 0 }, sup)) === 403, 'rules: nobody can change a count');
+  ok((await put('shops/a-south', shopDoc('A South', { askAi: 1, askCap: 50, reviews: 1 }), a)) === 403, 'rules: a shop owner cannot switch it on for themselves');
+  ok((await put('shops/a-south', shopDoc('A South', { askAi: 1, askCap: 50, reviews: 1 }), sup)) === 200 && (await put('shops/a-south', shopDoc('A South', { askAi: 2 }), sup)) === 403 && (await put('shops/a-south', shopDoc('A South', { askCap: 5001 }), sup)) === 403, 'rules: the super admin can, within range');
+  await put('shops/a-south', shopDoc('A South', {}));
 
   // ---------- the screens ----------
   const shots = process.env.HB_SHOTS;
@@ -323,8 +338,8 @@ try {
   await setValue(U, `${card} [name=askCap]`, '30');
   await submit(U, `${card} form[data-details]`);
   ok(await waitText(U, `${card} [data-feats]`, /Ask AI On: 30 questions a month/), 'super admin: switching Ask AI on for one shop', await txt(U, `${card} [data-savebar]`));
-  const saved = (await get('shops/a-south')).data;
-  ok(saved.askAi === 1 && saved.askCap === 30 && saved.reviews === 0, 'super admin: is saved for that shop', JSON.stringify(saved));
+  const saved = (await get('shops/a-south')).data, inOwners = (await get('@biz-a/shops/a-south')).data;
+  ok(inOwners.askAi === 1 && inOwners.askCap === 30 && saved.askAi === 1 && saved.askCap === 30 && saved.reviews === 0, 'super admin: is saved for that shop', JSON.stringify(saved));
 } catch (e) { ok(false, 'the test ran to the end', e.stack); }
 await browser.close();
 claude.close(); google.close();

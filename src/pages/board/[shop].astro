@@ -44,7 +44,8 @@ const qr = await QRCode.toString(joinUrl, { type: 'svg', margin: 1, errorCorrect
 
 <script>
   import { boardView, clockText, minsText, type Board } from '../../lib/board';
-  import { esc, fetchBoards, onDeviceChange, pickBoard, read, write } from '../../lib/store';
+  import { esc, onDeviceChange, pickBoard, read, write } from '../../lib/store';
+  import { fetchBoards } from '../../lib/boards';
 
   const root = document.querySelector<HTMLElement>('.tv')!;
   const shop = root.dataset.shop!;
@@ -160,7 +161,7 @@ const qr = await QRCode.toString(joinUrl, { type: 'svg', margin: 1, errorCorrect
 
   // ---------- keeping up to date ----------
   draw();
-  const poll = async () => { const got = await fetchBoards(); if (got?.[shop]) { cloudBoard = got[shop]; live = true; } else if (got === null) live = false; draw(); };
+  const poll = async () => { const got = await fetchBoards([shop]); if (got?.[shop]) { cloudBoard = got[shop]; live = true; } else if (got === null) live = false; draw(); };
   import('../../lib/cloud')
     .then((c) => c.watchBoard(shop, (b, isLive) => { cloudBoard = b; live = isLive; draw(); }, () => { live = false; draw(); }))
     .catch(() => { poll(); setInterval(poll, 15_000); }); // no live connection on this device: check every 15 seconds instead

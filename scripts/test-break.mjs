@@ -5,7 +5,7 @@
 // Run:  npm run build && npm run test:break      (needs Java 21 for the emulators)
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { launch, open, ok, report, txt, tap, setValue, submit, waitText, signIn, sleep, newAccount, readBoard, editBoard, countSales, res, PHONE, LAPTOP, TV } from './harness.mjs';
+import { url, launch, open, ok, report, txt, tap, setValue, submit, waitText, signIn, sleep, newAccount, readBoard, editBoard, countSales, res, PHONE, LAPTOP, TV } from './harness.mjs';
 import { renameBarber, saveSettings } from './harness.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.check');
@@ -238,7 +238,7 @@ try {
   ok(await waitText(G, '#join-dialog [data-si-msg]', /email or password is not right/), 'sign-in: a wrong password is refused with a plain message', await txt(G, '#join-dialog [data-si-msg]'));
   await tap(G, '#join-dialog [data-si="forgot"]');
   ok(await waitText(G, '#join-dialog [data-si-msg]', /link to set a new password is on its way/), 'sign-in: "Forgot password" sends a reset link', await txt(G, '#join-dialog [data-si-msg]'));
-  const mails = await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/hampton-barbers/oobCodes')).json();
+  const mails = await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-chairqueue/oobCodes')).json();
   ok((mails.oobCodes ?? []).some((m) => m.email === 'quinn@test.local' && m.requestType === 'PASSWORD_RESET'), 'sign-in: and the reset email really went out (to the test mailbox)');
   await setValue(G, '#join-dialog [data-si-form] input[name=email]', 'nobody-here@test.local');
   await tap(G, '#join-dialog [data-si="forgot"]');
@@ -273,12 +273,12 @@ try {
   ok(await waitText(M, '[data-status]', /account and details have been deleted/), 'my account: saying yes to "Delete my account" removes the account', await txt(M, '[data-status]'));
   await sleep(1200);
   ok((await tickets()).length === before - 1, 'my account: and gives up the place in the queue', `${before} -> ${(await tickets()).length}`);
-  const left = await (await fetch('http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/customers?pageSize=50', { headers: { Authorization: 'Bearer owner' } })).json();
-  ok(!(left.documents ?? []).some((d) => d.fields?.email?.stringValue === 'gina@test.local') && (left.documents ?? []).every((d) => Object.keys(d.fields).sort().join() === 'at,email,mobile,name,seen'), 'my account: nothing of theirs is left, and every customer record holds only name, email and mobile', (left.documents ?? []).map((d) => d.fields?.email?.stringValue).join());
+  const left = await (await fetch(`${url('customers')}?pageSize=50`, { headers: { Authorization: 'Bearer owner' } })).json();
+  ok(!(left.documents ?? []).some((d) => d.fields?.email?.stringValue === 'gina@test.local') && (left.documents ?? []).every((d) => Object.keys(d.fields).sort().join() === 'at,biz,email,mobile,name,seen' || Object.keys(d.fields).sort().join() === 'at,email,mobile,name,seen'), 'my account: nothing of theirs is left, and every customer record holds only name, email and mobile', (left.documents ?? []).map((d) => d.fields?.email?.stringValue).join());
   for (const [name, pg] of [['Google customer’s page', G], ['my account page', M]]) ok(await clean(pg), `hostile text: nothing was injected into the ${name}`);
 
   // ---------- retention: details unused for 24 months are removed by the owner's desk ----------
-  const CUST = 'http://127.0.0.1:8080/v1/projects/hampton-barbers/databases/(default)/documents/customers';
+  const CUST = url('customers');
   const adminHdr = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
   const plant = (id, daysAgo) => fetch(`${CUST}?documentId=${id}`, { method: 'POST', headers: adminHdr, body: JSON.stringify({ fields: { name: { stringValue: id }, email: { stringValue: `${id}@test.local` }, mobile: { stringValue: '07700900111' }, at: { integerValue: '1' }, seen: { integerValue: String(Date.now() - daysAgo * 86_400_000) } } }) });
   const kept = async () => ((await (await fetch(`${CUST}?pageSize=100`, { headers: adminHdr })).json()).documents ?? []).map((d) => d.name.split('/').pop());

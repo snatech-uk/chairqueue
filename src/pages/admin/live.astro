@@ -594,6 +594,7 @@ const icons = {
         : /wrong-password|invalid-credential|invalid-login/.test(code) ? 'That email already has an account with a different password. Type its current password to link it, or use another email.'
         : /weak-password/.test(code) ? 'Choose a longer password (8 or more characters).'
         : /invalid-email/.test(code) ? 'That email address does not look right.'
+        : /already-exists/.test(code) ? 'That email already works for another shop owner on ChairQueue. Use a different email.'
         : cloud.denied(err) ? 'Your login is not allowed to give that access.'
         : 'Could not save. Check the internet connection and try again.');
     } finally { btn.disabled = false; }
@@ -664,7 +665,7 @@ const icons = {
     else if ('newPerson' in d) openPerson(null);
     else if (d.editLogin) { const l = logins?.find((x) => x.uid === d.editLogin); if (l) openPerson(l); }
     else if (d.inviteLogin) { const l = logins?.find((x) => x.uid === d.inviteLogin); if (l) showInvite(l, false); }
-    else if (d.removeLogin) { const l = logins?.find((x) => x.uid === d.removeLogin); if (l && confirm(`Remove ${l.name}’s login? They will no longer be able to sign in to ${shopName(l.shop)}.`)) cloud.removeStaffLogin(d.removeLogin).then(() => { toast(`${l.name}’s login removed.`); reloadLogins(); }).catch(() => toast('Could not remove the login. Try again.')); }
+    else if (d.removeLogin) { const l = logins?.find((x) => x.uid === d.removeLogin); if (l && confirm(`Remove ${l.name}’s login? They will no longer be able to sign in to ${shopName(l.shop)}.`)) cloud.removeStaffLogin(l.uid, l.shop).then(() => { toast(`${l.name}’s login removed.`); reloadLogins(); }).catch(() => toast('Could not remove the login. Try again.')); }
   });
   $<HTMLFormElement>('[data-add]').addEventListener('submit', async (e) => {
     e.preventDefault();
