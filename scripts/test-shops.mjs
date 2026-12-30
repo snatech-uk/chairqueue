@@ -190,7 +190,7 @@ try {
   all.push(M);
 
   let demo = '';
-  for (const pg of all) { const t = await pg.evaluate(() => document.body.innerText); const m = t.match(/.{0,30}\bdemo\b.{0,30}/i); if (m) demo += `${pg.url().replace(/^.*chairqueue/, '')}: ${m[0]} | `; }
+  for (const pg of all) { const t = (await pg.evaluate(() => document.body.innerText)).replace(/book a demo/gi, ""); /* what shop owners are offered */ const m = t.match(/.{0,30}\bdemo\b.{0,30}/i); if (m) demo += `${pg.url().replace(/^.*chairqueue/, '')}: ${m[0]} | `; }
   ok(!demo, 'no page says "demo" anywhere', demo);
 } catch (e) {
   ok(false, 'the test ran to the end', String(e.stack ?? e).slice(0, 500));

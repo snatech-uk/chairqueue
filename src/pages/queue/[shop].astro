@@ -17,7 +17,7 @@ const others = listedShops.filter((s) => s.id !== shop.id && s.biz === shop.biz)
 const etas: [number, string][] = [[5, '5 min'], [10, '10 min'], [20, '20 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour']];
 const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.geo]));
 ---
-<Base current="home" title={`${shop.name}: the queue · ChairQueue`} description="See the wait, take a ticket number and follow your place in the queue." themeColor="#111214">
+<Base noindex={!listedShops.some((s) => s.id === shop.id)} current="home" title={`${shop.name} waiting time: join the queue · ChairQueue`} description={`See the wait at ${shop.name}${shop.area ? ` in ${shop.area}` : ''} right now, take a number from your phone and walk in when it is nearly your turn. No appointment.`} themeColor="#111214">
   <main id="main" class="ui" data-accent={shop.id} data-queue-page={shop.id} data-base={base} data-level="0" data-geo={JSON.stringify(geo)} data-shops={JSON.stringify(shops.map((s) => ({ id: s.id, name: s.name })))}>
     <div class="u-queue">
       <h1 class="sr">The queue at <span data-s={`${shop.id}:name`}>{shop.name}</span></h1>

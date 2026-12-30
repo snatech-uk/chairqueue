@@ -15,7 +15,7 @@
     "preview": "astro preview",
     "astro": "astro",
     "deploy": "npm run build && npm run check && gh-pages -d dist --dotfiles --nojekyll",
-    "check": "node scripts/check-reveals.mjs && node scripts/check-spacing.mjs",
+    "check": "node scripts/check-seo.mjs && node scripts/check-reveals.mjs && node scripts/check-spacing.mjs",
     "test:queue": "sh scripts/emulators.sh \"node scripts/test-queue.mjs .check\"",
     "test:board": "node scripts/test-board.mjs",
     "test:alerts": "node scripts/test-alerts.mjs",

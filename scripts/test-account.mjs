@@ -25,7 +25,7 @@ try {
 
   // ---------- a new customer, starting on the front page ----------
   const ctx = await browser.createBrowserContext();
-  const F = await open(ctx, '/?emulator', PHONE, 'front');
+  const F = await open(ctx, '/find-a-barber/?emulator', PHONE, 'front');
   ok(/Create my free account/.test(await txt(F, '[data-acct-cta]')), 'new customer: the front page offers "Sign in" and "Create my free account"', await txt(F, '[data-acct]'));
   await shot(F, 'front-page-signed-out');
   const A = await open(ctx, '/account/?emulator', PHONE, 'account');
@@ -67,7 +67,7 @@ try {
   const Q = await open(ctx, '/queue/kings/?emulator', PHONE, 'queue-after');
   ok(await waitText(Q, '[data-acct-btn]', /^My account$/), 'new customer: on the shop’s queue page they are still signed in', await txt(Q, '[data-acct-btn]'));
   await shot(Q, 'shop-queue-page-signed-in');
-  const F2 = await open(ctx, '/?emulator', PHONE, 'front-again');
+  const F2 = await open(ctx, '/find-a-barber/?emulator', PHONE, 'front-again');
   ok(/Go to my account/.test(await txt(F2, '[data-acct-cta]')), 'new customer: back on the front page, "Sign in" has become "My account"', await txt(F2, '[data-acct]'));
   await shot(F2, 'front-page-signed-in');
 
@@ -81,7 +81,7 @@ try {
   ok(await waitText(A2, '[data-msg]', /^Saved\. Your details are up to date\.$/) && await waitText(A2, '[data-hello-title]', /^Details saved\. You are all set, Pat$/), 'returning customer: changing a detail is confirmed in words', await txt(A2, '[data-msg]'));
   await tap(A2, '[data-out]');
   ok(await appears(A2, '[data-signed-out]') && await waitText(A2, '[data-status]', /Sign in to see your account/) && !(await shown(A2, '[data-hello]')) && !(await shown(A2, '[data-next]')), 'returning customer: signing out puts the sign-in back and hides everything else');
-  const F3 = await open(ctx, '/?emulator', PHONE, 'front-out');
+  const F3 = await open(ctx, '/find-a-barber/?emulator', PHONE, 'front-out');
   ok(/Create my free account/.test(await txt(F3, '[data-acct-cta]')), 'returning customer: and the front page offers a new account again', await txt(F3, '[data-acct-cta]'));
 
   // ---------- the owner ----------

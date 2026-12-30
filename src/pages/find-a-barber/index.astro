@@ -1,0 +1,88 @@
+---
+// For customers: the shops on ChairQueue with their live waits, how it works in three steps,
+// and what a free account gets them. "Find a barber" in the header, and where the installed
+// website opens.
+import '../../styles/ui.css';
+import '../../styles/site.css';
+import Base from '../../layouts/Base.astro';
+import LiveShops from '../../components/LiveShops.astro';
+import Shot from '../../components/Shot.astro';
+import phoneWait from '../../assets/site/phone-wait.png';
+import { listedShops as shops, product } from '../../data/site';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const steps = [
+  ['See the wait', 'Check how busy your barber is right now, before you leave the house.'],
+  ['Take your place', 'Join the queue from your phone and get a ticket number.'],
+  ['Walk in on time', 'Follow your place live and arrive when it is nearly your turn.'],
+];
+// What a customer gets. A third entry names a perk that is shown only when at least one shop
+// offers it: 'offer' (a member discount) or 'tryon' (the haircut try-on).
+const perks: [string, string, string?][] = [
+  ['See the wait before you leave home', 'Open any shop’s page to see how busy it is right now. You do not need an account for this.'],
+  ['Join the queue from your phone', 'Take a ticket number wherever you are, and come in when it is nearly your turn.'],
+  ['Follow your place live', 'Watch your place move up, press “Running late” to hold it a little longer, or leave the queue at any time.'],
+  ['One account for every shop', 'Sign in once with Google or your email. The same account works at every barber shop on ChairQueue.'],
+  ['Member discount on a first visit', 'Some shops give members money off their first visit. Look for the offer on the shop’s card above.', 'offer'],
+  ['Try a haircut on your own photo', 'A premium feature at shops that offer it: pick a haircut, a fade and a beard style, and see it on your own face. Members get 3 free previews.', 'tryon'],
+  ['Your details stay yours', 'We keep your first name, email and mobile, and nothing else. You can download or delete them yourself at any time.'],
+];
+const title = 'Walk-In Barbers With Live Waiting Times | ChairQueue';
+const description = `See how busy a walk-in barber is right now and join the queue from your phone. No appointment. Now at ${shops[0]?.name ?? 'barber shops'}${shops[0]?.id === 'hampton-vale' ? ' in Peterborough' : ''}.`;
+---
+<Base current="home" title={title} description={description} themeColor="#111214">
+  <main id="main" class="ui hm mk">
+    <section class="mk-top">
+      <div class="mk-in mk-top__grid mk-top__grid--phone">
+        <div>
+          <h1>See the wait before you go to the barber</h1>
+          <p class="mk-lead">Check how busy the shop is, take your place from your phone, and walk in when it is nearly your turn.</p>
+          <a class="hm-mine" data-mine-ticket hidden href={`${base}/`}><span><small>Your ticket today</small><b data-mine-where></b></span><b>Open my ticket →</b></a>
+          <div class="mk-cta"><a class="mk-btn mk-btn--red" href="#partners">See the shops</a></div>
+        </div>
+        <Shot kind="phone" src={phoneWait} alt="A barber shop’s page on a phone: about 25 minutes’ wait, and a Join the queue button" eager />
+      </div>
+    </section>
+
+    <section class="hm-sec" id="partners" aria-labelledby="hm-partners">
+      <div class="hm-in">
+        <div class="hm-head"><h2 id="hm-partners">Barber shops on {product.name}</h2><p>Live waiting times, updated every minute.</p></div>
+        <LiveShops />
+        <a class="hm-film" href={`${base}/how-it-works/`}>
+          <span class="hm-film__pic"><img src={`${base}/demo/poster.jpg`} alt="" width="1280" height="720" loading="lazy" decoding="async" /><span class="hm-film__play" aria-hidden="true"></span></span>
+          <span class="hm-film__txt"><small>Short clips · about 5 minutes</small><b>See how the queue works</b><span>Join from your phone or at the door, watch your place move up, and walk in when it is nearly your turn.</span></span>
+        </a>
+      </div>
+    </section>
+
+    <section class="hm-sec hm-sec--steps" aria-labelledby="hm-how">
+      <div class="hm-in">
+        <div class="hm-head"><h2 id="hm-how">How it works</h2><p>Three steps, no booking and no payment.</p></div>
+        <ol class="hm-steps">
+          {steps.map(([t, d], i) => <li><b class="hm-steps__n">{i + 1}</b><h3>{t}</h3><p>{d}</p></li>)}
+        </ol>
+      </div>
+    </section>
+
+    <section class="hm-sec" id="customers" aria-labelledby="hm-cust">
+      <div class="hm-in hm-split">
+        <div>
+          <div class="hm-head"><h2 id="hm-cust">A free account, and what it gets you</h2><p>Anyone can see how busy a shop is. To take a place in the queue you need a free account. It takes about a minute, and you only do it once.</p></div>
+          <ul class="hm-perks">
+            {perks.map(([t, d, only]) => <li data-perk={only} hidden={Boolean(only)}><h3>{t}</h3><p>{d}</p></li>)}
+          </ul>
+        </div>
+        <aside class="hm-need">
+          <h3>What we ask for when you sign up</h3>
+          <ul>
+            <li><b>Your first name</b>, so the barber knows who is next.</li>
+            <li><b>Your email</b>, or your Google account, to sign in.</li>
+            <li><b>Your mobile number</b>, so the shop can reach you about your place in the queue.</li>
+          </ul>
+          <p>Nothing else: no date of birth, no home address, no card details. <a href={`${base}/privacy/`}>Privacy notice</a></p>
+          <a class="hm-btn hm-btn--red hm-btn--full" data-acct-cta href={`${base}/account/`}>Create my free account</a>
+        </aside>
+      </div>
+    </section>
+    <section class="mk-sec mk-sec--ink"><div class="mk-in mk-say"><h2>Is this your barber shop?</h2><div><p>Put your own live wait here, and let customers join before they set off.</p><div class="mk-cta"><a class="mk-btn mk-btn--white" href={`${base}/barber-queue-system/`}>ChairQueue for barber shops</a></div></div></div></section>
+  </main>
+</Base>

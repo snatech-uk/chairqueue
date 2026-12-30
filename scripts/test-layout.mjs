@@ -26,8 +26,8 @@ await seedBusy();
 // ---------- the pages each role opens ----------
 const Q = '?emulator';
 const ROLES = {
-  guest: ['/', '/how-it-works/', '/help/', '/privacy/', '/signin/', '/queue/hampton-vale/', '/try/hampton-vale/', '/account/', '/admin/live/', '/barber/', '/super/', '/admin/reports/', '/agreement/'],
-  sam: ['/', '/account/', '/queue/hampton-vale/', '/admin/live/', '/signin/'],
+  guest: ['/', '/find-a-barber/', '/barber-queue-system/', '/book-a-demo/', '/advice/manage-barber-shop-walk-ins/', '/advice/walk-ins-or-appointments/', '/how-it-works/', '/help/', '/privacy/', '/signin/', '/queue/hampton-vale/', '/try/hampton-vale/', '/account/', '/admin/live/', '/barber/', '/super/', '/admin/reports/', '/agreement/'],
+  sam: ['/', '/find-a-barber/', '/account/', '/queue/hampton-vale/', '/admin/live/', '/signin/'],
   newcust: ['/account/'],
   barber: ['/barber/', '/admin/live/', '/admin/reports/'],
   desk: ['/admin/live/', '/admin/live/#settings', '/admin/reports/', '/super/'],
@@ -77,6 +77,7 @@ const inspect = () => {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i], b = items[j];
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      if (a.el.closest('[data-collage]') && a.el.closest('[data-collage]') === b.el.closest('[data-collage]')) continue; // pictures laid over one another on purpose
       const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
       if (w > 3 && h > 3) overlaps.push(`${name(a.el)} × ${name(b.el)} (${Math.round(w)}×${Math.round(h)})`);

@@ -3,7 +3,7 @@
   "name": "ChairQueue",
   "short_name": "ChairQueue",
   "description": "See how busy your barber is, join the queue from your phone, and get an alert when it is nearly your turn.",
-  "start_url": "./",
+  "start_url": "./find-a-barber/",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f6f7f9",

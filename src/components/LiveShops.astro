@@ -1,0 +1,66 @@
+---
+// The barber shops on ChairQueue with how busy each one is right now, kept up to date in the
+// browser. On the front page and on Find a barber. Also offers "Open my ticket" (a
+// [data-mine-ticket] link anywhere on the page) to someone holding a ticket today.
+import { listedShops as shops, websiteOf } from '../data/site';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<div class="hm-board" data-home data-shops={JSON.stringify(shops.map((s) => s.id))}>
+  {shops.map((s) => (
+    <article class="hm-row" data-shop={s.id}>
+      <div class="hm-row__name"><h3 data-s={`${s.id}:name`}>{s.name}</h3><p data-s={`${s.id}:place`}>{s.place}</p>
+        <p class="hm-offer" data-s-show={`${s.id}:offer`} hidden>Members get <b><span data-s={`${s.id}:offer`}></span>% off</b> their first visit</p></div>
+      <div class="hm-row__wait"><span class="hm-best" data-best hidden>Quickest now</span><p><b data-n="headline">…</b><small data-n="unit"></small></p><p class="hm-row__label" data-n="label">Checking the queue…</p></div>
+      <div class="hm-row__go"><a class="hm-btn hm-btn--red" href={`${base}/queue/${s.id}/`}>Join the queue</a><a class="hm-btn hm-btn--ghost" href={websiteOf(s, base)}>Website</a></div>
+    </article>
+  ))}
+</div>
+
+<script>
+  import { boardView, type Board } from '../lib/board';
+  import { pickBoard, read, TICKET_KEY, type Mine } from '../lib/store';
+  import { fetchBoards } from '../lib/boards';
+  import { londonDay } from '../lib/board';
+  import { shopInfo, shopName } from '../lib/shops';
+
+  const root = document.querySelector<HTMLElement>('[data-home]')!;
+  const ids = JSON.parse(root.dataset.shops!) as string[];
+  const say = (el: Element | null, t: string) => { if (el && el.textContent !== t) el.textContent = t; };
+  let cloud: Record<string, Board> = {};
+  const paint = () => {
+    const now = Date.now();
+    const views = ids.map((id) => ({ id, open: pickBoard(id, cloud[id]).source === 'cloud', v: boardView(pickBoard(id, cloud[id]).board, now) }));
+    const live = views.filter((x) => x.open && Number.isFinite(x.v.minutes));
+    const best = live.length > 1 ? live.reduce((a, b) => (b.v.minutes < a.v.minutes ? b : a)).id : '';
+    for (const x of views) {
+      const c = root.querySelector<HTMLElement>(`[data-shop="${x.id}"]`)!;
+      c.toggleAttribute('data-off', !x.open);
+      say(c.querySelector('[data-n="headline"]'), x.open ? x.v.headline : '');
+      say(c.querySelector('[data-n="unit"]'), x.open ? x.v.unit : '');
+      say(c.querySelector('[data-n="label"]'), x.open ? x.v.label : 'Online queue not started yet today. The wait shows here once it opens.');
+      say(c.querySelector('.hm-btn--red'), x.open ? 'Join the queue' : 'See the queue');
+      c.querySelector<HTMLElement>('[data-best]')!.hidden = x.id !== best;
+    }
+  };
+  // Someone already signed in on this device is offered their account, not asked to sign in again.
+  if (read('hb-signed-v1')) { say(document.querySelector('[data-acct-cta]'), 'Go to my account'); }
+  // Holding a ticket today (opened from the home screen, say): the ticket is one tap away.
+  const mine = read<Mine>(TICKET_KEY);
+  if (mine && londonDay(mine.at) === londonDay(Date.now())) {
+    const a = document.querySelector<HTMLAnchorElement>('[data-mine-ticket]');
+    if (a) {
+      a.href = `${a.getAttribute('href')}queue/${mine.shop}/`;
+      say(a.querySelector('[data-mine-where]'), `${mine.name ? `${mine.name}, at ` : 'At '}${shopName(mine.shop)}`);
+      a.hidden = false;
+    }
+  }
+  // A perk that only some shops offer is listed only while at least one shop offers it.
+  const perks = () => document.querySelectorAll<HTMLElement>('[data-perk]').forEach((el) => {
+    el.hidden = !ids.some((id) => (el.dataset.perk === 'offer' ? shopInfo(id).offer : shopInfo(id).tryOn) > 0);
+  });
+  perks();
+  document.addEventListener('hb-shops', perks);
+  const refresh = async () => { const got = await fetchBoards(); if (got) cloud = got; paint(); };
+  refresh();
+  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 60_000);
+</script>

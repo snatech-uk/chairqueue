@@ -7,7 +7,8 @@ import '@fontsource-variable/fraunces/wght.css';
 import '@fontsource-variable/fraunces/wght-italic.css';
 import '@fontsource/bebas-neue/index.css';
 import '../styles/global.css';
-import { site } from '../data/site';
+import { product, site } from '../data/site';
+import { contact } from '../data/contact';
 import { APP } from '../lib/app';
 import SiteHeader from '../components/SiteHeader.astro';
 import '../styles/app.css';
@@ -16,8 +17,10 @@ import '../styles/phone-app.css';
 // `chrome` puts ChairQueue's own header and footer on the page (every page except the shop
 // websites, the shop TV and the door poster). `current` marks the header link for this page;
 // `need` is who the page is for (see src/lib/access.ts), checked by the header.
-interface Props { title: string; description?: string; design?: string; themeColor?: string; noindex?: boolean; shop?: string; credit?: boolean; chrome?: boolean; current?: string; need?: string; }
-const { title, description = site.description, design, themeColor = '#12100e', noindex = false, shop = 'hampton-vale', credit = true, chrome = !design && credit, current = '', need = '' } = Astro.props;
+interface Props { title: string; description?: string; design?: string; themeColor?: string; noindex?: boolean; shop?: string; credit?: boolean; chrome?: boolean; current?: string; need?: string; image?: string; jsonLd?: object | object[]; }
+const { title, description = site.description, design, themeColor = '#12100e', noindex = false, shop = 'hampton-vale', credit = true, chrome = !design && credit, current = '', need = '', image = '/og/chairqueue.png', jsonLd: extraLd } = Astro.props;
+// Search engines may list a page unless it asks not to be (`noindex`): staff screens, sign-in,
+// account pages and shops that are not live do.
 // Search-engine details describe the Hampton Vale shop only: the other shops' are not confirmed yet.
 const described = Boolean(design) && shop === 'hampton-vale';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -49,7 +52,7 @@ const jsonLd = {
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
-    {(isDemo || noindex || Astro.url.pathname.endsWith('/admin/') || Boolean(design && Astro.url.pathname !== `${base}/`)) && <meta name="robots" content="noindex" />}
+    {(noindex || Astro.url.pathname.endsWith('/admin/') || Boolean(design && Astro.url.pathname !== `${base}/`)) && <meta name="robots" content="noindex" />}
     <meta name="theme-color" content={themeColor} />
     <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
     <link rel="icon" type="image/png" sizes="32x32" href={`${base}/favicon-32.png`} />
@@ -60,10 +63,12 @@ const jsonLd = {
     <meta name="apple-mobile-web-app-title" content="ChairQueue" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_GB" />
-    <meta property="og:site_name" content={site.name} />
+    <meta property="og:site_name" content={design ? site.name : product.name} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
+    {!design && <Fragment><meta property="og:image" content={new URL(`${base}${image}`, Astro.site).href} /><meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" /><meta property="og:image:alt" content="ChairQueue: the queue app for walk-in barber shops" /><meta name="twitter:card" content="summary_large_image" /></Fragment>}
+    {extraLd && [extraLd].flat().map((x) => <script is:inline type="application/ld+json" set:html={JSON.stringify(x).replaceAll('<', '\\u003c')} />)}
     {described && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
     <script is:inline>document.documentElement.classList.add('js');</script>
   </head>
@@ -74,8 +79,10 @@ const jsonLd = {
     {chrome && !APP && (
       <footer class="cq-ft">
         <div class="cq-ft__in">
-          <nav aria-label="Footer"><a href={`${base}/`}>Find a barber</a><a href={`${base}/how-it-works/`}>How it works</a><a href={`${base}/help/`}>Help</a><a href={`${base}/privacy/`}>Privacy</a><a href={`${base}/#barbers`}>For barber shops</a><a href={`${base}/signin/`}>Staff sign in</a></nav>
-          <p>ChairQueue is made by <a href="https://snatech.co.uk" rel="noopener" target="_blank">SNA Tech</a>, UK.</p>
+          <div class="cq-ft__about"><b>ChairQueue</b><p>The queue app for walk-in barber shops. Made in the UK by <a href="https://snatech.co.uk" rel="noopener" target="_blank">SNA Tech</a>.</p></div>
+          <nav aria-label="For barber shops"><b>For barber shops</b><a href={`${base}/barber-queue-system/`}>What ChairQueue does</a><a href={`${base}/how-it-works/shop/`}>Watch the film</a><a href={`${base}/advice/manage-barber-shop-walk-ins/`}>Managing walk-ins</a><a href={`${base}/advice/walk-ins-or-appointments/`}>Walk-ins or appointments</a><a href={`${base}/book-a-demo/`}>Book a demo</a></nav>
+          <nav aria-label="For customers"><b>For customers</b><a href={`${base}/find-a-barber/`}>Find a barber</a><a href={`${base}/how-it-works/`}>How it works</a><a href={`${base}/help/`}>Help</a><a href={`${base}/privacy/`}>Privacy</a><a href={`${base}/signin/`}>Staff sign in</a></nav>
+          <nav aria-label="SNA Tech on social media"><b>Follow SNA Tech</b>{contact.social.map(([n, u]) => <a href={u} rel="noopener" target="_blank">{n}</a>)}</nav>
         </div>
       </footer>
     )}

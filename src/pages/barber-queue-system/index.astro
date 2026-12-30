@@ -1,0 +1,123 @@
+---
+// Everything ChairQueue does, for a shop owner comparing ways to run walk-ins.
+import '../../styles/ui.css';
+import '../../styles/site.css';
+import Base from '../../layouts/Base.astro';
+import Shot from '../../components/Shot.astro';
+import DemoBand from '../../components/DemoBand.astro';
+import { product } from '../../data/site';
+import desk from '../../assets/site/queue-desk.png';
+import tv from '../../assets/site/shop-tv.png';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const at = (p: string) => new URL(`${base}${p}`, Astro.site).href;
+const groups: [string, [string, string][]][] = [
+  ['Running the queue', [
+    ['One line for everyone', 'Phone customers, door-code customers and people who simply walk in all get the next number.'],
+    ['Only people in the shop are called', 'Someone still on their way keeps their place, and never holds up a free chair.'],
+    ['Waits that follow the shop', 'Times change when a cut finishes, a barber goes on a break or somebody leaves the queue.'],
+    ['No-shows clear themselves', 'If a customer does not arrive, their place lapses ten minutes after the time they gave, and their phone tells them why.'],
+    ['Stop when you are full', 'Close the queue to new customers without losing anyone already waiting.'],
+  ]],
+  ['Barbers and staff', [
+    ['A screen for each chair', 'Call, finish, take a break and end the shift from the barber’s own phone.'],
+    ['Logins you control', 'Barber, front desk or co-admin, or tick exactly what one person may open.'],
+    ['Every branch on one screen', 'Owners with several shops see each one, and each shop keeps its own prices and hours.'],
+  ]],
+  ['Money', [
+    ['Cash and online, recorded', 'The barber picks the service and how it was paid. ChairQueue keeps the record and never takes the payment itself.'],
+    ['Day, week and month', 'Customers, takings, average wait and average cut, for the shop and for each barber.'],
+    ['Each barber’s share', 'Set a percentage per barber and it is worked out on every cut.'],
+  ]],
+  ['Bringing customers back', [
+    ['Loyalty card', 'Stamps add themselves when a cut is paid for. You choose how many earn a free one.'],
+    ['Haircut try-on', 'Customers see a cut on their own photo first, and the barber sees the look they picked.'],
+    ['Your own website', 'Your name, colours, prices and hours, with the live wait on the page.'],
+  ]],
+];
+const faqs: [string, string][] = [
+  ['Does it work with one or two barbers?', 'Yes. You need at least one barber on shift. Add chairs as you add barbers.'],
+  ['Can customers pick a barber?', 'No. The next number goes to the next free chair, which is what keeps a walk-in line moving. Staff can seat a customer in a particular chair by hand.'],
+  ['What if the internet drops?', 'The shop TV shows that it has lost its connection and catches up by itself when it returns. Until then, carry on calling numbers in order.'],
+  ['What customer details do you keep?', 'A first name, an email address and a mobile number. No date of birth, no home address and no card details. Customers can download or delete their own details at any time.'],
+];
+const jsonLd = [
+  { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: product.name, url: at('/barber-queue-system/'), applicationCategory: 'BusinessApplication', operatingSystem: 'Any device with a web browser', description: 'Walk-in queue management for barber shops: phone tickets, shop TV, barber screens, takings and loyalty cards.', provider: { '@type': 'Organization', name: 'SNA Tech', url: product.byUrl } },
+  { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: product.name, item: at('/') }, { '@type': 'ListItem', position: 2, name: 'Barber queue system', item: at('/barber-queue-system/') }] },
+];
+---
+<Base current="shops" title="Barber Shop Queue Management System | ChairQueue" description="Everything a walk-in barber shop gets with ChairQueue: phone tickets, a shop TV, a screen for each barber, takings, loyalty cards and what you need to start." themeColor="#111214" jsonLd={jsonLd}>
+  <main id="main" class="ui mk">
+    <section class="mk-top">
+      <div class="mk-in mk-top__grid">
+        <div>
+          <h1>A queue management system made for barber shops</h1>
+          <p class="mk-lead">Numbers for customers, a screen for each barber, and takings that add themselves up. Built around walk-ins from the start.</p>
+          <div class="mk-cta"><a class="mk-btn mk-btn--red" href={`${base}/book-a-demo/`}>Book a demo</a><a class="mk-btn mk-btn--line" href={`${base}/how-it-works/shop/`}>Watch the 13-minute film</a></div>
+        </div>
+        <Shot kind="screen" src={desk} alt="The ChairQueue desk screen showing three chairs, the wait and who is in the shop" eager />
+      </div>
+    </section>
+
+    <section class="mk-sec" aria-labelledby="bq-what">
+      <div class="mk-in">
+        <h2 id="bq-what" class="sr">What ChairQueue does</h2>
+        {groups.map(([title, items]) => (
+          <div class="mk-group"><h3>{title}</h3><dl>{items.map(([t, d]) => <div><dt>{t}</dt><dd>{d}</dd></div>)}</dl></div>
+        ))}
+      </div>
+    </section>
+
+    <section class="mk-sec mk-sec--soft" aria-labelledby="bq-compare">
+      <div class="mk-in">
+        <div class="mk-head"><h2 id="bq-compare">ChairQueue, a booking app, or “who’s next?”</h2><p>All three can work. It depends on how your customers turn up.</p></div>
+        <div class="mk-table mk-table--pick" tabindex="0" role="region" aria-labelledby="bq-compare">
+          <table>
+            <thead><tr><td></td><th scope="col">ChairQueue</th><th scope="col">Asking who’s next</th><th scope="col">Booking app</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Customer knows the wait before leaving home</th><td>Yes, live</td><td>No</td><td>Sees free slots</td></tr>
+              <tr><th scope="row">Customer can turn up without planning</th><td>Yes</td><td>Yes</td><td>If there is a gap</td></tr>
+              <tr><th scope="row">When someone does not turn up</th><td>Next person in the shop goes</td><td>Next person goes</td><td>The slot sits empty</td></tr>
+              <tr><th scope="row">Has to sit and wait in the shop</th><td>No</td><td>Yes</td><td>No</td></tr>
+              <tr><th scope="row">A guaranteed time</th><td>No, an estimate that keeps updating</td><td>No</td><td>Yes</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="mk-more"><a href={`${base}/advice/walk-ins-or-appointments/`}>Walk-ins or appointments: how to choose →</a></p>
+      </div>
+    </section>
+
+    <section class="mk-sec" aria-labelledby="bq-need">
+      <div class="mk-in mk-need">
+        <div>
+          <h2 id="bq-need">What you need to start</h2>
+          <ul>
+            <li><b>A tablet or laptop</b> for the queue desk.</li>
+            <li><b>Your barbers’ own phones.</b> Each has a login, and there is nothing to install.</li>
+            <li><b>A TV with a web browser</b>, if you want the numbers on the wall.</li>
+            <li><b>A printed poster</b> for the door. We make it, with your shop’s own code.</li>
+          </ul>
+        </div>
+        <Shot kind="tv" src={tv} alt="The shop TV with the chairs, the next four numbers and the join code" />
+      </div>
+    </section>
+
+    <section class="mk-sec mk-sec--ink" id="price" aria-labelledby="bq-price">
+      <div class="mk-in mk-say">
+        <h2 id="bq-price">What it costs</h2>
+        <div>
+          <p>Once you have seen it, we give you one written price for your shop, covering the set-up and the monthly fee.</p>
+          <p>You see the whole agreement before you decide.</p>
+          <div class="mk-cta"><a class="mk-btn mk-btn--white" href={`${base}/book-a-demo/`}>Ask for a price</a></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="mk-sec mk-sec--soft" aria-labelledby="bq-faq">
+      <div class="mk-in mk-faq">
+        <h2 id="bq-faq">Before you ask</h2>
+        <div>{faqs.map(([q, a]) => <details><summary>{q}</summary><p>{a}</p></details>)}</div>
+      </div>
+    </section>
+    <DemoBand />
+  </main>
+</Base>
