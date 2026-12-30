@@ -1,2 +1,2 @@
 hampton-vale live
-sna-test-shop setup
+sna-test-shop live
