@@ -1,0 +1,1 @@
+import{m as e}from"./shops.CM66ULt6.js";import{u as t}from"./push.iHBMXFW5.js";import"./app.DYhOLqXP.js";import"./preload-helper.DygEbaNj.js";e(),t();
