@@ -1,0 +1,35 @@
+---
+// How a shop owner asks for a demo. Nothing is typed into this page or kept by it: the two
+// buttons open WhatsApp or the visitor's own email with the message started for them.
+import '../../styles/ui.css';
+import '../../styles/site.css';
+import Base from '../../layouts/Base.astro';
+import Shot from '../../components/Shot.astro';
+import { contact } from '../../data/contact';
+import phoneBarber from '../../assets/site/phone-barber.png';
+import phoneTicket from '../../assets/site/phone-ticket.png';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<Base current="demo" title="Book a Demo of the Barber Queue App | ChairQueue" description="See ChairQueue running with your own chairs and prices. Message SNA Tech on WhatsApp or by email and we will arrange a demo for your barber shop." themeColor="#111214">
+  <main id="main" class="ui mk">
+    <section class="mk-top mk-top--tall">
+      <div class="mk-in mk-top__grid">
+        <div>
+          <h1>Book a demo for your shop</h1>
+          <p class="mk-lead">Tell us your name and the best mobile or email to reach you on. We will agree a time that is not your Saturday rush.</p>
+          <div class="mk-cta"><a class="mk-btn mk-btn--red" href={contact.whatsapp} rel="noopener" target="_blank">Message us on WhatsApp</a><a class="mk-btn mk-btn--line" href={contact.mailto}>Send an email</a></div>
+          <p class="mk-hero__alt">WhatsApp {contact.whatsappNumber} or email <a href={contact.mailto}>{contact.email}</a></p>
+          <h2>What we will show you</h2>
+          <ul class="mk-ticks">
+            <li>A customer joining from their phone, and one walking in off the street</li>
+            <li>A barber finishing a cut and calling the next number</li>
+            <li>A no-show, a late arrival and a barber on a break</li>
+            <li>The day’s takings, barber by barber</li>
+          </ul>
+          <p class="mk-hero__alt">In a hurry? <a href={`${base}/how-it-works/shop/`}>Watch the film for shop owners</a></p>
+        </div>
+        <div class="mk-duo"><Shot kind="phone" src={phoneTicket} alt="A customer’s ticket on their phone" eager /><Shot kind="phone" src={phoneBarber} alt="A barber’s own screen on their phone" eager /></div>
+      </div>
+    </section>
+  </main>
+</Base>

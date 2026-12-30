@@ -1,290 +1,139 @@
 ---
-// ChairQueue's front page: what it is, the barber shops on it right now (with how busy each
-// one is), how it works for customers, and what a barber shop gets.
+// ChairQueue's front page. Written for the owner of a walk-in barber shop first (they choose
+// ChairQueue), with the live shops one step below for customers. Customers' own page, with
+// what an account gets them, is /find-a-barber/.
 import '../styles/ui.css';
+import '../styles/site.css';
+import { Image } from 'astro:assets';
 import Base from '../layouts/Base.astro';
-import { listedShops as shops, product, websiteOf } from '../data/site';
+import LiveShops from '../components/LiveShops.astro';
+import Shot from '../components/Shot.astro';
+import DemoBand from '../components/DemoBand.astro';
+import { product, site } from '../data/site';
+import { contact } from '../data/contact';
+import barber from '../assets/pro/club-hero.jpg';
+import shopfront from '../assets/photos/shopfront.jpg';
+import tv from '../assets/site/shop-tv.png';
+import desk from '../assets/site/queue-desk.png';
+import takings from '../assets/site/takings.png';
+import phoneWait from '../assets/site/phone-wait.png';
+import phoneTicket from '../assets/site/phone-ticket.png';
+import phoneBarber from '../assets/site/phone-barber.png';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const steps = [
-  ['See the wait', 'Check how busy your barber is right now, before you leave the house.'],
-  ['Take your place', 'Join the queue from your phone and get a ticket number.'],
-  ['Walk in on time', 'Follow your place live and arrive when it is nearly your turn.'],
+const home = new URL(`${base}/`, Astro.site).href;
+const jsonLd = [
+  { '@context': 'https://schema.org', '@type': 'WebSite', name: product.name, alternateName: 'Chair Queue', url: home, inLanguage: 'en-GB' },
+  { '@context': 'https://schema.org', '@type': 'Organization', '@id': `${home}#org`, name: product.name, url: home, logo: new URL(`${base}/icon-512.png`, Astro.site).href, email: contact.email,
+    parentOrganization: { '@type': 'Organization', name: 'SNA Tech', url: product.byUrl, sameAs: contact.social.map(([, u]) => u) } },
 ];
-// What a customer gets. A third entry names a perk that is shown only when at least one shop
-// offers it: 'offer' (a member discount) or 'tryon' (the haircut try-on).
-const perks: [string, string, string?][] = [
-  ['See the wait before you leave home', 'Open any shop’s page to see how busy it is right now. You do not need an account for this.'],
-  ['Join the queue from your phone', 'Take a ticket number wherever you are, and come in when it is nearly your turn.'],
-  ['Follow your place live', 'Watch your place move up, press “Running late” to hold it a little longer, or leave the queue at any time.'],
-  ['One account for every shop', 'Sign in once with Google or your email. The same account works at every barber shop on ChairQueue.'],
-  ['Member discount on a first visit', 'Some shops give members money off their first visit. Look for the offer on the shop’s card above.', 'offer'],
-  ['Try a haircut on your own photo', 'A premium feature at shops that offer it: pick a haircut, a fade and a beard style, and see it on your own face. Members get 3 free previews.', 'tryon'],
-  ['Your details stay yours', 'We keep your first name, email and mobile, and nothing else. You can download or delete them yourself at any time.'],
-];
-const gets = [
-  ['Your own website', 'Your name, your colours, your prices and opening hours.'],
-  ['A live queue', 'Customers join from their phones. Walk-ins are added in one tap.'],
-  ['A shop TV screen', 'Ticket numbers and chairs on the wall, never a customer’s name.'],
-  ['Staff logins', 'Each barber has a phone panel: who is next, call, finish.'],
-  ['Takings and reports', 'By day, week and month, per barber, cash and online.'],
-  ['One panel for every branch', 'Owners with several shops see them all on one screen.'],
+const faqs: [string, string][] = [
+  ['Do customers have to download an app?', 'No. They scan the code on your door or open your page in their phone’s browser. The first time they take a number from their phone they make a free account with a first name, email and mobile.'],
+  ['What about customers without a phone?', 'They walk in and ask. You add them with one tap and they get the next number. Phone customers and walk-ins share one line, in number order.'],
+  ['Can someone at home jump ahead of people in the shop?', 'No. Only people who are in the shop are called to a chair. If someone on their way has the next number, the next person in the shop goes first and the other keeps their place for when they arrive.'],
+  ['Do I need to buy any equipment?', 'No special equipment. The queue desk runs in the browser on a tablet or laptop, barbers use their own phones, and any TV with a web browser can be the shop screen.'],
+  ['Is it a booking system?', 'No. ChairQueue is for walk-ins, so nobody books a time. If your shop works mainly by appointment, a booking app will suit you better.'],
 ];
 ---
-<Base current="home" title={`${product.name}: skip the wait at your barber`} description={`${product.name} shows how busy your barber is right now and lets you join the queue from your phone.`} themeColor="#111214">
-  <main id="main" class="ui hm" data-home data-shops={JSON.stringify(shops.map((s) => s.id))}>
+<Base current="start" title="Barber Queue App for Walk-In Barber Shops | ChairQueue" description="ChairQueue is a walk-in queue app for UK barber shops. Customers see the wait and take a number by phone, barbers call the next one, and you see the takings." themeColor="#111214" jsonLd={jsonLd}>
+  <main id="main" class="ui hm mk">
 
-    <section class="hm-hero">
-      <div class="hm-in hm-hero__grid">
-        <div class="hm-hero__txt">
-          <p class="hm-eyebrow">For walk-in barber shops</p>
-          <h1>Skip the wait at your barber.</h1>
-          <p class="hm-lead">See how busy the shop is right now, take your place from your phone, and walk in when it is nearly your turn.</p>
+    <section class="mk-hero">
+      <div class="mk-in mk-hero__grid">
+        <div class="mk-hero__txt">
+          <h1>The queue app for <span class="nb">walk-in</span> barber shops</h1>
+          <p class="mk-lead">Customers see your wait and take a number from their phone. Your barbers call the next one from the chair. No bookings, and no crowd by the door.</p>
           <a class="hm-mine" data-mine-ticket hidden href={`${base}/`}><span><small>Your ticket today</small><b data-mine-where></b></span><b>Open my ticket →</b></a>
-          <div class="hm-cta"><a class="hm-btn hm-btn--red" href="#partners">Find a barber shop</a><a class="hm-btn hm-btn--line" href="#barbers">I run a barber shop</a></div>
+          <div class="mk-cta"><a class="mk-btn mk-btn--red" href={`${base}/book-a-demo/`}>Book a demo</a><a class="mk-btn mk-btn--line" href={`${base}/how-it-works/shop/`}>Watch it working</a></div>
+          <p class="mk-hero__alt">Here for a haircut? <a href={`${base}/find-a-barber/`}>Find a barber and see the wait</a></p>
         </div>
-        {shops[0] && (
-          <a class="hm-live" href={`${base}/queue/${shops[0].id}/`} data-hero={shops[0].id} aria-label={`Live wait at ${shops[0].name}`}>
-            <span class="hm-live__top"><span class="hm-dot" aria-hidden="true"></span>Live now</span>
-            <span class="hm-live__shop">{shops[0].name}<small>{shops[0].place}</small></span>
-            <span class="hm-live__wait"><b data-h="headline">…</b><small data-h="unit"></small></span>
-            <span class="hm-live__label" data-h="label">Checking the queue…</span>
-            <span class="hm-live__tear" aria-hidden="true"></span>
-            <span class="hm-live__go">Join the queue →</span>
-          </a>
-        )}
+        <div class="mk-hero__pic" data-collage>
+          <Image class="mk-hero__photo" src={barber} alt="A barber shaving a customer in a walk-in barber shop" widths={[480, 800, 1200]} sizes="(max-width: 900px) 92vw, 600px" format="webp" quality={76} loading="eager" fetchpriority="high" />
+          <Shot class="mk-hero__tv" kind="tv" src={tv} alt="The ChairQueue shop TV: numbers 21, 22 and 23 in the chairs, and who is next with their waiting time" eager />
+          <Shot class="mk-hero__phone" kind="phone" src={phoneTicket} alt="A customer’s ticket on their phone: number 26, third in line, about 15 minutes" eager />
+        </div>
       </div>
     </section>
 
-    <section class="hm-sec" id="partners" aria-labelledby="hm-partners">
-      <div class="hm-in">
-        <div class="hm-head"><h2 id="hm-partners">Barber shops on {product.name}</h2><p>Live waiting times, updated every minute.</p></div>
-        <div class="hm-board">
-          {shops.map((s) => (
-            <article class="hm-row" data-shop={s.id}>
-              <div class="hm-row__name"><h3 data-s={`${s.id}:name`}>{s.name}</h3><p data-s={`${s.id}:place`}>{s.place}</p>
-                <p class="hm-offer" data-s-show={`${s.id}:offer`} hidden>Members get <b><span data-s={`${s.id}:offer`}></span>% off</b> their first visit</p></div>
-              <div class="hm-row__wait"><span class="hm-best" data-best hidden>Quickest now</span><p><b data-n="headline">…</b><small data-n="unit"></small></p><p class="hm-row__label" data-n="label">Checking the queue…</p></div>
-              <div class="hm-row__go"><a class="hm-btn hm-btn--red" href={`${base}/queue/${s.id}/`}>Join the queue</a><a class="hm-btn hm-btn--ghost" href={websiteOf(s, base)}>Website</a></div>
-            </article>
-          ))}
-        </div>
-        <a class="hm-film" href={`${base}/how-it-works/`}>
-          <span class="hm-film__pic"><img src={`${base}/demo/poster.jpg`} alt="" width="1280" height="720" loading="lazy" decoding="async" /><span class="hm-film__play" aria-hidden="true"></span></span>
-          <span class="hm-film__txt"><small>Short clips · about 5 minutes</small><b>See how the queue works</b><span>Join from your phone or at the door, watch your place move up, and walk in when it is nearly your turn.</span></span>
-        </a>
+    <section class="mk-live" id="partners" aria-labelledby="hm-partners">
+      <div class="mk-in">
+        <h2 id="hm-partners">Barber shops on ChairQueue</h2>
+        <LiveShops />
       </div>
     </section>
 
-    <section class="hm-sec hm-sec--steps" aria-labelledby="hm-how">
-      <div class="hm-in">
-        <div class="hm-head"><h2 id="hm-how">How it works</h2><p>Three steps, no booking and no payment.</p></div>
-        <ol class="hm-steps">
-          {steps.map(([t, d], i) => <li><b class="hm-steps__n">{i + 1}</b><h3>{t}</h3><p>{d}</p></li>)}
+    <section class="mk-sec">
+      <div class="mk-in mk-say">
+        <h2>A full waiting area sends people home</h2>
+        <div>
+          <p>Someone looks through the window on a Saturday, sees every seat taken and keeps walking. You never find out, because it never shows in the till.</p>
+          <p>ChairQueue gives them a number instead of a crowd. “About 25 minutes” is something they can plan around: get a coffee, finish the shopping, and be back in time for the chair.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="mk-sec mk-sec--soft" aria-labelledby="mk-screens">
+      <div class="mk-in">
+        <div class="mk-head"><h2 id="mk-screens">One queue, on every screen that needs it</h2><p>Add a walk-in at the desk and the TV, the barbers’ phones and every customer’s ticket change with it.</p></div>
+
+        <div class="mk-row">
+          <div class="mk-row__txt"><h3>Customers take a number from their phone</h3><p>They see the wait before they leave home, join from the sofa or at the door, and watch their place move up. If they are held up they tap “Running late”, and if they change their mind they leave the queue, so you are not calling a number nobody answers.</p></div>
+          <div class="mk-row__pic mk-row__pic--phones"><Shot kind="phone" src={phoneWait} alt="The shop’s page on a phone: the wait right now is about 25 minutes, with a Join the queue button" /><Shot kind="phone" src={phoneTicket} alt="The customer’s ticket: number 26, with buttons for I’m here, Running late and Leave the queue" /></div>
+        </div>
+
+        <div class="mk-row mk-row--flip">
+          <div class="mk-row__txt"><h3>The shop TV answers “how long?” for you</h3><p>Every chair, the next numbers and the time each one has left. New customers scan the code on the screen to join. It shows numbers only, never a customer’s name.</p></div>
+          <div class="mk-row__pic"><Shot kind="tv" src={tv} alt="Shop TV screen with three chairs, four numbers waiting and a code to scan to join the queue" /></div>
+        </div>
+
+        <div class="mk-row">
+          <div class="mk-row__txt"><h3>Each barber runs their own chair</h3><p>Their phone shows who is in the chair and who is next. Finish the cut, record cash or online, call the next number. Going on a break takes one tap, and everyone’s waiting time changes to match.</p></div>
+          <div class="mk-row__pic mk-row__pic--phones mk-row__pic--one"><Shot kind="phone" src={phoneBarber} alt="A barber’s own screen: customer 21 in the chair, 14 minutes so far, with a Finish and take payment button" /></div>
+        </div>
+
+        <div class="mk-row mk-row--flip">
+          <div class="mk-row__txt"><h3>The desk sees the whole shop</h3><p>Who is in the shop, who is on the way and which chair is free soonest. Near closing time, tap “Stop the queue”: nobody new can join, and everyone already waiting keeps their place.</p></div>
+          <div class="mk-row__pic"><Shot kind="screen" src={desk} alt="The queue desk on a laptop: two people in the shop, two on the way, and three barbers with a customer each" /></div>
+        </div>
+
+        <div class="mk-row">
+          <div class="mk-row__txt"><h3>You see the takings without counting them up</h3><p>Every finished cut is recorded with its price, so the day, week and month add themselves up: cash and online, barber by barber, with each barber’s share worked out.</p></div>
+          <div class="mk-row__pic"><Shot kind="screen" src={takings} alt="Takings for one Saturday: customers, cash, online and each barber’s share" /></div>
+        </div>
+        <p class="mk-note">The pictures show a sample shop with made-up names and figures.</p>
+        <p class="mk-more"><a href={`${base}/barber-queue-system/`}>See everything ChairQueue does for a shop →</a></p>
+      </div>
+    </section>
+
+    <section class="mk-sec mk-sec--ink" aria-labelledby="mk-hampton">
+      <div class="mk-in mk-story">
+        <Image src={shopfront} alt="The front of Hampton Barbers in Hampton Vale, Peterborough, with its barber’s pole" widths={[400, 700, 864]} sizes="(max-width: 900px) 92vw, 460px" format="webp" quality={80} loading="lazy" />
+        <div>
+          <h2 id="mk-hampton">First in the chair: Hampton Barbers</h2>
+          <p>Hampton Barbers has cut hair in Hampton Vale, Peterborough, since {site.since}. It opens seven days a week and nobody needs an appointment. It is ChairQueue’s founding partner, and the first shop to run its walk-ins on it.</p>
+          <p>Their website shows the live wait too, so a customer can check it before setting off.</p>
+          <div class="mk-cta"><a class="mk-btn mk-btn--white" href={`${base}/queue/hampton-vale/`}>See their live queue</a><a class="mk-btn mk-btn--line" href="https://hamptonbarbers.uk/">Visit their website</a></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="mk-sec" aria-labelledby="mk-start">
+      <div class="mk-in">
+        <div class="mk-head"><h2 id="mk-start">We set it up. You open the doors.</h2></div>
+        <ol class="mk-steps">
+          <li><h3>See it running</h3><p>On a call or in your shop. Bring your awkward Saturday questions.</p></li>
+          <li><h3>We build your shop</h3><p>Your chairs, prices, staff logins, TV screen and door poster, ready to use.</p></li>
+          <li><h3>Open today’s queue</h3><p>One tap in the morning, and numbers start again from 1.</p></li>
         </ol>
       </div>
     </section>
 
-    <section class="hm-sec" id="customers" aria-labelledby="hm-cust">
-      <div class="hm-in hm-split">
-        <div>
-          <div class="hm-head"><h2 id="hm-cust">A free account, and what it gets you</h2><p>Anyone can see how busy a shop is. To take a place in the queue you need a free account. It takes about a minute, and you only do it once.</p></div>
-          <ul class="hm-perks">
-            {perks.map(([t, d, only]) => <li data-perk={only} hidden={Boolean(only)}><h3>{t}</h3><p>{d}</p></li>)}
-          </ul>
-        </div>
-        <aside class="hm-need">
-          <h3>What we ask for when you sign up</h3>
-          <ul>
-            <li><b>Your first name</b>, so the barber knows who is next.</li>
-            <li><b>Your email</b>, or your Google account, to sign in.</li>
-            <li><b>Your mobile number</b>, so the shop can reach you about your place in the queue.</li>
-          </ul>
-          <p>Nothing else: no date of birth, no home address, no card details. <a href={`${base}/privacy/`}>Privacy notice</a></p>
-          <a class="hm-btn hm-btn--red hm-btn--full" data-acct-cta href={`${base}/account/`}>Create my free account</a>
-        </aside>
+    <section class="mk-sec mk-sec--soft" aria-labelledby="mk-faq">
+      <div class="mk-in mk-faq">
+        <h2 id="mk-faq">What barbers ask us</h2>
+        <div>{faqs.map(([q, a]) => <details><summary>{q}</summary><p>{a}</p></details>)}<p class="mk-more"><a href={`${base}/advice/manage-barber-shop-walk-ins/`}>Read: how to manage walk-ins on a busy day →</a></p></div>
       </div>
     </section>
 
-    <section class="hm-biz" id="barbers" aria-labelledby="hm-biz">
-      <div class="hm-in">
-        <div class="hm-head"><h2 id="hm-biz">Everything a walk-in shop needs, in one place</h2><p>For barber shop owners.</p></div>
-        <ul class="hm-gets">
-          {gets.map(([t, d]) => <li><h3>{t}</h3><p>{d}</p></li>)}
-        </ul>
-        <div class="hm-cta"><a class="hm-btn hm-btn--white" href={product.byUrl} rel="noopener" target="_blank">Talk to {product.by}</a><a class="hm-btn hm-btn--line" href={`${base}/how-it-works/shop/`}>Watch how it works for shops</a></div>
-      </div>
-    </section>
-
+    <DemoBand />
   </main>
 </Base>
-
-<script>
-  import { boardView, type Board } from '../lib/board';
-  import { pickBoard, read, TICKET_KEY, type Mine } from '../lib/store';
-  import { fetchBoards } from '../lib/boards';
-  import { londonDay } from '../lib/board';
-  import { shopInfo, shopName } from '../lib/shops';
-
-  const root = document.querySelector<HTMLElement>('[data-home]')!;
-  const ids = JSON.parse(root.dataset.shops!) as string[];
-  const say = (el: Element | null, t: string) => { if (el && el.textContent !== t) el.textContent = t; };
-  let cloud: Record<string, Board> = {};
-  const paint = () => {
-    const now = Date.now();
-    const views = ids.map((id) => ({ id, open: pickBoard(id, cloud[id]).source === 'cloud', v: boardView(pickBoard(id, cloud[id]).board, now) }));
-    const live = views.filter((x) => x.open && Number.isFinite(x.v.minutes));
-    const best = live.length > 1 ? live.reduce((a, b) => (b.v.minutes < a.v.minutes ? b : a)).id : '';
-    for (const x of views) {
-      const c = root.querySelector<HTMLElement>(`[data-shop="${x.id}"]`)!;
-      say(c.querySelector('[data-n="headline"]'), x.open ? x.v.headline : 'Closed');
-      say(c.querySelector('[data-n="unit"]'), x.open ? x.v.unit : '');
-      say(c.querySelector('[data-n="label"]'), x.open ? x.v.label : 'Online queue not started yet');
-      c.querySelector<HTMLElement>('[data-best]')!.hidden = x.id !== best;
-      const h = root.querySelector<HTMLElement>(`[data-hero="${x.id}"]`);
-      if (h) {
-        say(h.querySelector('[data-h="headline"]'), x.open ? x.v.headline : 'Closed');
-        say(h.querySelector('[data-h="unit"]'), x.open ? x.v.unit : '');
-        say(h.querySelector('[data-h="label"]'), x.open ? x.v.label : 'Online queue not started yet');
-      }
-    }
-  };
-  // Someone already signed in on this device is offered their account, not asked to sign in again.
-  if (read('hb-signed-v1')) { say(root.querySelector('[data-acct-cta]'), 'Go to my account'); }
-  // Holding a ticket today (opened from the home screen, say): the ticket is one tap away.
-  const mine = read<Mine>(TICKET_KEY);
-  if (mine && londonDay(mine.at) === londonDay(Date.now())) {
-    const a = root.querySelector<HTMLAnchorElement>('[data-mine-ticket]')!;
-    a.href = `${a.getAttribute('href')}queue/${mine.shop}/`;
-    say(a.querySelector('[data-mine-where]'), `${mine.name ? `${mine.name}, at ` : 'At '}${shopName(mine.shop)}`);
-    a.hidden = false;
-  }
-  // A perk that only some shops offer is listed only while at least one shop offers it.
-  const perks = () => root.querySelectorAll<HTMLElement>('[data-perk]').forEach((el) => {
-    el.hidden = !ids.some((id) => (el.dataset.perk === 'offer' ? shopInfo(id).offer : shopInfo(id).tryOn) > 0);
-  });
-  perks();
-  document.addEventListener('hb-shops', perks);
-  const refresh = async () => { const got = await fetchBoards(); if (got) cloud = got; paint(); };
-  refresh();
-  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 60_000);
-</script>
-
-<style is:global>
-  .hm { --ink: #111214; --red: #d7263d; --red2: #b81d31; --paper: #ffffff; --soft: #f3f1ee; --mut: #55585e; --rule: #e3e0db;
-    font-family: 'Inter Variable', system-ui, sans-serif; color: var(--ink); background: var(--paper); }
-  .hm-in { width: min(100% - 2rem, 76rem); margin-inline: auto; }
-  .hm h1, .hm h2, .hm h3 { font-family: 'Inter Variable', system-ui, sans-serif; letter-spacing: -.03em; color: inherit; }
-  .hm-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; padding: 0 1.4rem; border-radius: 4px; font-weight: 700; font-size: 1rem; text-decoration: none; border: 2px solid transparent; transition: background .15s, color .15s, border-color .15s; }
-  .hm-btn--red { background: var(--red); color: #fff; }
-  .hm-btn--red:hover { background: var(--red2); }
-  .hm-btn--line { border-color: currentColor; color: inherit; }
-  .hm-btn--line:hover { background: rgb(255 255 255 / .1); }
-  .hm-btn--ghost { color: var(--ink); border-color: var(--rule); }
-  .hm-btn--ghost:hover { border-color: var(--ink); }
-  .hm-btn--white { background: #fff; color: var(--ink); }
-  .hm-btn--full { width: 100%; }
-  .hm-btn:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
-  .hm-cta { display: flex; flex-wrap: wrap; gap: .75rem; }
-
-  /* Hero: a dark full-width band, with the live wait at a real shop as its picture */
-  .hm-hero { background: var(--ink); color: #fff; padding-block: clamp(2.5rem, 7vw, 5.5rem); position: relative; overflow: hidden; }
-  .hm-hero::after { content: ''; position: absolute; inset: auto 0 0 0; height: 10px; background: repeating-linear-gradient(-45deg, var(--red) 0 18px, #fff 18px 36px, #1f4fa8 36px 54px, #fff 54px 72px); }
-  .hm-hero__grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: center; }
-  .hm-hero__txt { display: grid; gap: 1.3rem; justify-items: start; }
-  .hm-eyebrow { font-weight: 700; color: #ff8a98; font-size: 1rem; }
-  .hm-hero h1 { font-size: clamp(2.6rem, 7vw, 5rem); line-height: 1; font-weight: 800; max-width: 12ch; }
-  .hm-lead { font-size: clamp(1.05rem, 2vw, 1.25rem); color: rgb(255 255 255 / .78); max-width: 34rem; }
-  .hm-mine { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; align-items: center; padding: .9rem 1.1rem; border: 1px solid rgb(255 255 255 / .25); border-radius: 6px; color: #fff; text-decoration: none; }
-  .hm-mine[hidden] { display: none; }
-  .hm-mine span { display: grid; } .hm-mine small { color: rgb(255 255 255 / .7); }
-  .hm-live { display: grid; gap: .5rem; padding: 1.6rem 1.6rem 1.3rem; background: #fff; color: var(--ink); border-radius: 10px; text-decoration: none; box-shadow: 0 30px 60px -20px rgb(0 0 0 / .6); transform: rotate(1.5deg); transition: transform .2s; }
-  .hm-live:hover { transform: rotate(0); }
-  .hm-live__top { display: flex; align-items: center; gap: .5rem; font-size: .85rem; font-weight: 700; color: var(--red); }
-  .hm-dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px rgb(215 38 61 / .18); }
-  .hm-live__shop { display: grid; font-size: 1.35rem; font-weight: 800; letter-spacing: -.02em; }
-  .hm-live__shop small { font-size: .9rem; font-weight: 500; color: var(--mut); letter-spacing: 0; }
-  .hm-live__wait { display: flex; align-items: baseline; gap: .5rem; margin-top: .4rem; }
-  .hm-live__wait b { font: 400 clamp(4.5rem, 10vw, 7rem)/.85 'Bebas Neue', 'Inter Variable', sans-serif; letter-spacing: .01em; }
-  .hm-live__wait small { font: 400 2rem/1 'Bebas Neue', sans-serif; color: var(--mut); }
-  .hm-live__label { color: var(--mut); }
-  .hm-live__tear { height: 0; border-top: 2px dashed var(--rule); margin: .8rem -1.6rem .3rem; }
-  .hm-live__go { font-weight: 700; color: var(--red); }
-
-  /* Sections */
-  .hm-sec { padding-block: clamp(3rem, 7vw, 5.5rem); }
-  .hm-sec--steps { background: var(--soft); }
-  .hm-head { display: grid; gap: .5rem; margin-bottom: 2rem; max-width: 44rem; }
-  .hm-head h2 { font-size: clamp(2rem, 4.5vw, 3.1rem); line-height: 1.05; font-weight: 800; }
-  .hm-head p { color: var(--mut); font-size: 1.1rem; }
-
-  /* The shops, as a waiting-times board */
-  .hm-board { border-top: 3px solid var(--ink); }
-  .hm-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 1rem 2rem; align-items: center; padding-block: 1.6rem; border-bottom: 1px solid var(--rule); }
-  .hm-row h3 { font-size: clamp(1.4rem, 3vw, 1.9rem); font-weight: 800; }
-  .hm-row__name p { color: var(--mut); }
-  .hm-offer { margin-top: .4rem; color: var(--red) !important; font-weight: 600; }
-  .hm-row__wait p:first-of-type { display: flex; align-items: baseline; gap: .4rem; }
-  .hm-row__wait b { font: 400 clamp(3rem, 6vw, 4rem)/.9 'Bebas Neue', 'Inter Variable', sans-serif; }
-  .hm-row__wait small { font: 400 1.5rem/1 'Bebas Neue', sans-serif; color: var(--mut); }
-  .hm-row__label { color: var(--mut); font-size: .95rem; }
-  .hm-best { display: inline-block; margin-bottom: .3rem; padding: .15rem .55rem; background: #0b7a42; color: #fff; font-size: .78rem; font-weight: 700; border-radius: 3px; }
-  .hm-best[hidden] { display: none; }
-  .hm-row__go { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: flex-end; }
-
-  .hm-film { display: grid; grid-template-columns: minmax(0, 22rem) 1fr; gap: 2rem; align-items: center; margin-top: 3rem; color: var(--ink); text-decoration: none; }
-  .hm-film__pic { position: relative; display: block; border-radius: 8px; overflow: hidden; background: #000; }
-  .hm-film__pic img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; transition: transform .3s; }
-  .hm-film:hover img { transform: scale(1.04); }
-  .hm-film__play { position: absolute; left: 50%; top: 50%; width: 4rem; height: 4rem; margin: -2rem 0 0 -2rem; border-radius: 50%; background: var(--red); }
-  .hm-film__play::after { content: ''; position: absolute; left: 1.55rem; top: 1.2rem; border-style: solid; border-width: .8rem 0 .8rem 1.3rem; border-color: transparent transparent transparent #fff; }
-  .hm-film__txt { display: grid; gap: .5rem; }
-  .hm-film__txt small { color: var(--red); font-weight: 700; font-size: .9rem; }
-  .hm-film__txt b { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 800; letter-spacing: -.03em; }
-  .hm-film__txt span { color: var(--mut); }
-
-  /* Steps: big numbers on a line */
-  .hm-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; list-style: none; padding: 0; counter-reset: s; }
-  .hm-steps li { display: grid; gap: .6rem; align-content: start; padding-top: 1.2rem; border-top: 3px solid var(--ink); }
-  .hm-steps__n { font: 400 4.5rem/.8 'Bebas Neue', sans-serif; color: var(--red); }
-  .hm-steps h3 { font-size: 1.4rem; font-weight: 800; }
-  .hm-steps p { color: var(--mut); }
-
-  /* Account */
-  .hm-split { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4rem); align-items: start; }
-  .hm-perks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem 2rem; list-style: none; padding: 0; }
-  .hm-perks li { display: grid; gap: .3rem; padding-left: 1rem; border-left: 3px solid var(--red); }
-  .hm-perks li[hidden] { display: none; }
-  .hm-perks h3 { font-size: 1.1rem; font-weight: 750; letter-spacing: -.01em; }
-  .hm-perks p { color: var(--mut); font-size: .95rem; }
-  .hm-need { display: grid; gap: 1rem; padding: 1.8rem; background: var(--soft); border-radius: 10px; position: sticky; top: 5rem; }
-  .hm-need h3 { font-size: 1.3rem; font-weight: 800; }
-  .hm-need ul { display: grid; gap: .6rem; padding-left: 1.1rem; color: var(--mut); }
-  .hm-need b { color: var(--ink); }
-  .hm-need p { color: var(--mut); font-size: .92rem; }
-  .hm-need p a { color: var(--ink); font-weight: 600; }
-
-  /* For barber shops: a red band */
-  .hm-biz { background: var(--red); color: #fff; padding-block: clamp(3rem, 7vw, 5.5rem); }
-  .hm-biz .hm-head p { color: rgb(255 255 255 / .85); }
-  .hm-gets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; list-style: none; padding: 0; margin-bottom: 2.5rem; border-top: 1px solid rgb(255 255 255 / .35); }
-  .hm-gets li { display: grid; gap: .35rem; align-content: start; padding: 1.4rem 1.4rem 1.4rem 0; border-bottom: 1px solid rgb(255 255 255 / .35); }
-  .hm-gets h3 { font-size: 1.2rem; font-weight: 800; }
-  .hm-gets p { color: rgb(255 255 255 / .85); font-size: .95rem; }
-  .hm-biz .hm-btn--line:hover { background: rgb(0 0 0 / .1); }
-
-  @media (max-width: 900px) {
-    .hm-hero__grid, .hm-split { grid-template-columns: 1fr; }
-    .hm-live { transform: none; }
-    .hm-row { grid-template-columns: minmax(0, 1fr) auto; }
-    .hm-row__go { grid-column: 1 / -1; justify-content: flex-start; }
-    .hm-gets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .hm-need { position: static; }
-  }
-  @media (max-width: 600px) {
-    .hm-steps, .hm-perks, .hm-gets { grid-template-columns: 1fr; }
-    .hm-film { grid-template-columns: 1fr; gap: 1rem; }
-    .hm-row { grid-template-columns: 1fr; }
-    .hm-btn { flex: 1 1 auto; }
-  }
-  @media (prefers-reduced-motion: reduce) { .hm-live, .hm-film img { transition: none; transform: none !important; } }
-</style>

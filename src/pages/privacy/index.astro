@@ -4,6 +4,7 @@
 // rely on it: see the notes Saeed was given with this page.
 import '../../styles/ui.css';
 import Base from '../../layouts/Base.astro';
+import { APP } from '../../lib/app';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 ---
 <Base current="privacy" title="Privacy notice · ChairQueue" description="What ChairQueue keeps when you join a barber shop’s queue, why, who sees it and how to have it removed." themeColor="#f5f4f0">
@@ -82,7 +83,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       <section class="u-panel">
         <h2>Your choices</h2>
         <p>On <a class="u-link" href={`${base}/account/`}>My account</a> you can see and correct your details, download a copy of everything we hold about you, or delete your account (<a class="u-link" href={`${base}/delete-account/`}>how that works</a>).</p>
-        <p>You can also ask the barber shop whose queue you joined. The shops on ChairQueue are listed on the <a class="u-link" href={`${base}/#partners`}>front page</a>. ChairQueue is provided to those shops by <a class="u-link" href="https://snatech.co.uk" rel="noopener">SNA Tech</a>.</p>
+        <p>You can also ask the barber shop whose queue you joined. The shops on ChairQueue are listed on the <a class="u-link" href={`${base}${APP ? '/' : '/find-a-barber/'}`}>Find a barber page</a>. ChairQueue is provided to those shops by <a class="u-link" href="https://snatech.co.uk" rel="noopener">SNA Tech</a>.</p>
         <p>If you are unhappy with how your details are handled, you can complain to the Information Commissioner’s Office at <a class="u-link" href="https://ico.org.uk/make-a-complaint/" rel="noopener">ico.org.uk</a>.</p>
       </section>
 

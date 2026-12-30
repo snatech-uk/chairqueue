@@ -1,0 +1,51 @@
+---
+import Advice from '../../../layouts/Advice.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<Advice path="/advice/walk-ins-or-appointments/" date="2026-12-29" title="Barber Walk-Ins or Appointments: Which Is Best? | ChairQueue" heading="Walk-ins or appointments: which suits your barber shop?" description="Walk-ins, appointments or both? How each one affects empty chairs, no-shows and waiting, and four questions to help you choose for your barber shop.">
+  <p>We make an app for walk-in shops, so you know which side we are on. Even so, walk-ins are not right for everyone. Here is how to tell.</p>
+
+  <h2>The short answer</h2>
+  <ul>
+    <li><b>Walk-ins</b> suit shops with several barbers, similar cuts and plenty of people passing.</li>
+    <li><b>Appointments</b> suit shops with one or two barbers, long services, or customers who follow one person.</li>
+    <li><b>Both together</b> can work, as long as each has its own chair or its own hours.</li>
+  </ul>
+
+  <h2>What each one costs you</h2>
+  <div class="mk-table" tabindex="0" role="region" aria-label="Walk-ins and appointments compared">
+    <table>
+      <thead><tr><td></td><th scope="col">Walk-ins</th><th scope="col">Appointments</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Quiet hours</th><td>Nobody may come</td><td>You can see it coming</td></tr>
+        <tr><th scope="row">Busy hours</th><td>A long wait puts people off</td><td>You turn people away once full</td></tr>
+        <tr><th scope="row">A customer does not show up</th><td>The next person sits down</td><td>The chair is empty for that slot</td></tr>
+        <tr><th scope="row">A cut runs over</th><td>Everyone waits a little longer</td><td>Every later booking slips</td></tr>
+        <tr><th scope="row">Work for the shop</th><td>Keeping the order fair</td><td>Diary, reminders and changes</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Four questions to ask about your shop</h2>
+  <ol>
+    <li><b>How many barbers are cutting at once?</b> With four chairs, one frees up every few minutes. With one chair, a walk-in may wait for the whole of somebody else’s cut, so a booked time is kinder.</li>
+    <li><b>How long is a normal service?</b> Short, similar cuts make a wait easy to predict. A two-hour service needs a time in the diary.</li>
+    <li><b>Do customers ask for a person or for a haircut?</b> If most of them will only sit with one barber, that barber needs bookings.</li>
+    <li><b>Who walks past?</b> A shop on a parade with parking gets people who decide on the spot. A studio upstairs does not.</li>
+  </ol>
+
+  <h2>If you want both</h2>
+  <p>Mixing the two in one line is where trouble starts. Someone who has waited 30 minutes watches a booked customer walk in and sit down. Two ways round it:</p>
+  <ul>
+    <li><b>Split the chairs.</b> One barber takes bookings, the others take walk-ins, and a sign says which is which.</li>
+    <li><b>Split the hours.</b> Book the quiet weekday mornings, and keep evenings and Saturdays for walk-ins.</li>
+  </ul>
+
+  <h2>The real problem with walk-ins is not knowing</h2>
+  <p>People do not mind waiting as much as they mind guessing. If a customer can see that the wait is 25 minutes before they leave home, a walk-in shop gives them most of what a booking does, and you keep the freedom to seat whoever is there.</p>
+  <p>That is the job ChairQueue does. It is a live queue and not a diary, so nobody books a time. If your answers above pointed to appointments, choose a booking app instead.</p>
+  <ul>
+    <li><a href={`${base}/barber-queue-system/`}>What ChairQueue does for a shop</a></li>
+    <li><a href={`${base}/advice/manage-barber-shop-walk-ins/`}>How to manage walk-ins on a busy day</a></li>
+  </ul>
+</Advice>

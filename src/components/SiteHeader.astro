@@ -7,12 +7,15 @@
 // card to a signed-in person without that role, with a button to their own home, never a
 // blank screen. Signed out, the page's own sign-in shows (and the header's Sign in button).
 import { staffGroups } from '../data/guides';
+import { APP } from '../lib/app';
 interface Props { current?: string; need?: string }
 const { current = '', need = '' } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const guides = staffGroups(base);
 const guest = [
-  { id: 'home', href: `${base}/`, label: 'Find a barber' },
+  // The phone app's own home is its list of shops; the website has a page for it.
+  ...(APP ? [] : [{ id: 'shops', href: `${base}/barber-queue-system/`, label: 'For barber shops' }]),
+  { id: 'home', href: APP ? `${base}/` : `${base}/find-a-barber/`, label: 'Find a barber' },
   { id: 'how', href: `${base}/how-it-works/`, label: 'How it works' },
   { id: 'help', href: `${base}/help/`, label: 'Help' },
 ];

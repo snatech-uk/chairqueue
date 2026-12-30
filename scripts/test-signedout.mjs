@@ -57,7 +57,7 @@ try {
         ok(!leak, `${size} ${p}: signed out, nothing of the system behind the login is shown`, `"${leak?.[0]}" in: ${text.replace(/\s+/g, ' ').slice(0, 200)}`);
         ok(/Continue with Google/.test(text) && /Forgot password/.test(text), `${size} ${p}: the sign-in offers Google and a forgotten-password link`);
       } else {
-        ok(!/\bdemo\b|example status|example figures/i.test(text), `${size} ${p}: no demo or example wording`, (text.match(/.{0,40}(demo|example).{0,40}/i) ?? [''])[0]);
+        ok(!/\bdemo\b|example status|example figures/i.test(text.replace(/book a demo/gi, "")) /* what shop owners are offered */, `${size} ${p}: no demo or example wording`, (text.match(/.{0,40}(demo|example).{0,40}/i) ?? [''])[0]);
       }
       await pg.close();
     }

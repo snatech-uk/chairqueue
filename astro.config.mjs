@@ -57,7 +57,7 @@ const phoneApp = {
     'astro:build:done': async ({ dir }) => {
       if (!APP) return;
       await cp(new URL('app/home/index.html', dir), new URL('index.html', dir));
-      for (const x of ['app/home', 'embed', 'demo', 'CNAME', 'sw.js', 'how-it-works', 'board', 'poster', 'hampton-barbers', '.well-known', 'cq-shops.txt', 'sitemap-index.xml', 'sitemap-0.xml', 'robots.txt']) await rm(new URL(x, dir), { recursive: true, force: true });
+      for (const x of ['app/home', 'embed', 'demo', 'CNAME', 'sw.js', 'how-it-works', 'find-a-barber', 'barber-queue-system', 'book-a-demo', 'advice', 'og', 'board', 'poster', 'hampton-barbers', '.well-known', 'cq-shops.txt', 'sitemap-index.xml', 'sitemap-0.xml', 'robots.txt']) await rm(new URL(x, dir), { recursive: true, force: true });
       for (const f of await readdir(dir, { recursive: true })) if (/\.(mp4|webm|mov|vtt)$/.test(f)) await rm(new URL(f, dir));
     },
   },
@@ -72,7 +72,11 @@ export default defineConfig({
   trailingSlash: 'always',
   outDir: APP ? './dist-app' : './dist',
   vite: { define: { __CQ_ADDED_SHOPS__: JSON.stringify(added), __CQ_APP__: JSON.stringify(APP) } },
-  // Staff screens (queue desk, barber panel, shop TV, door poster) stay out of the sitemap.
-  // /hampton-barbers/ only forwards to the shop's own site, hamptonbarbers.uk.
-  integrations: [shopList, phoneApp, sitemap({ filter: (page) => !/\/(admin|barber|board|poster|hampton-barbers)\//.test(page) })],
+  // The sitemap lists only pages that search engines may list: the same pages that do not carry
+  // `noindex` (scripts/check-seo.mjs checks that the two agree).
+  integrations: [shopList, phoneApp, sitemap({ filter: (page) => {
+    const p = new URL(page).pathname, shop = /\/queue\/([^/]+)\/$/.exec(p)?.[1];
+    if (shop) return shop !== 'app-review' && (added.find((/** @type {any} */ s) => s.id === shop)?.status ?? 'live') === 'live';
+    return !/\/(admin|barber|board|poster|try|hampton-barbers|account|agreement|signin|super)\/|\/how-it-works\/shop\/|\/app\//.test(p);
+  } })],
 });

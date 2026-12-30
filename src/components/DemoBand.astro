@@ -1,0 +1,13 @@
+---
+// The closing call to action on every page written for shop owners.
+import { contact } from '../data/contact';
+interface Props { title?: string; text?: string }
+const { title = 'See it running with your chairs', text = 'We show you the queue, the TV and the takings on a call or in your shop, then give you one written price. You decide after that.' } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<section class="mk-band" aria-labelledby="mk-band">
+  <div class="mk-in mk-band__in">
+    <div><h2 id="mk-band">{title}</h2><p>{text}</p></div>
+    <div class="mk-cta"><a class="mk-btn mk-btn--white" href={`${base}/book-a-demo/`}>Book a demo</a><a class="mk-btn mk-btn--line" href={contact.whatsapp} rel="noopener" target="_blank">Message us on WhatsApp</a></div>
+  </div>
+</section>

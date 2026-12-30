@@ -205,7 +205,7 @@ try {
   ok(/Members get 3 free previews/.test(await txt(q1, '[data-tryon-link]')) && !/free for members/i.test(await txt(q1, '[data-tryon-link]')), 'queue page: the link says three free previews, not "free"', await txt(q1, '[data-tryon-link]'));
   await sleep(1500);
   // The front page tells customers what an account gets them, and lists only perks a shop really offers.
-  const home = await open(visitor, '/?emulator', PHONE, 'front-page');
+  const home = await open(visitor, '/find-a-barber/?emulator', PHONE, 'front-page');
   ok(await home.waitForFunction(() => { const el = document.querySelector('[data-perk="tryon"]'); return el && !el.hidden; }, { timeout: 15000 }).then(() => true, () => false) && /3 free previews/.test(await txt(home, '[data-perk="tryon"]')), 'front page: with a shop offering try-on, customers are told about it and the three free previews', await txt(home, '[data-perk="tryon"]'));
   ok(!(await shown(home, '[data-perk="offer"]')), 'front page: a member discount is not mentioned while no shop offers one');
   const cust = await txt(home, '#customers');

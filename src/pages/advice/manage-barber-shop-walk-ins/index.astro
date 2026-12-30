@@ -1,0 +1,49 @@
+---
+import Advice from '../../../layouts/Advice.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<Advice path="/advice/manage-barber-shop-walk-ins/" date="2026-12-29" title="How to Manage Walk-Ins at a Barber Shop | ChairQueue" heading="How to manage walk-ins at a busy barber shop" description="How to work out an honest waiting time, keep the order fair and stop losing customers at the door on a busy Saturday. With a worked example.">
+  <p>A walk-in shop has one hard hour: the one when everybody comes at once. You cannot stop that happening, but you can decide what a customer meets when they open the door. These are the things that make the difference, with or without an app.</p>
+
+  <h2>Give a time, not a shrug</h2>
+  <p>“Not long” tells a customer nothing. Work the wait out instead:</p>
+  <p><b>people ahead ÷ barbers cutting × average minutes for a cut</b></p>
+  <p>Say six people are ahead, three barbers are cutting and a cut takes 20 minutes. Six divided by three is two rounds, and two rounds of 20 minutes is about 40 minutes.</p>
+  <p>That is a cautious answer, because the cuts already in the chairs are part way through. A customer who is told 40 minutes and waits 30 leaves happy. The other way round, they do not.</p>
+  <div class="mk-table" tabindex="0" role="region" aria-label="Waiting time by people ahead and barbers cutting">
+    <table>
+      <thead><tr><th scope="col">People ahead</th><th scope="col">2 barbers</th><th scope="col">3 barbers</th><th scope="col">4 barbers</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">4</th><td>40 min</td><td>about 25 min</td><td>20 min</td></tr>
+        <tr><th scope="row">6</th><td>60 min</td><td>40 min</td><td>30 min</td></tr>
+        <tr><th scope="row">8</th><td>80 min</td><td>about 55 min</td><td>40 min</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>The table uses 20 minutes for a cut. Time ten of your own on a normal day and use that figure instead. If you do a lot of beards or skin fades, it will be higher than you think.</p>
+
+  <h2>Make the order visible</h2>
+  <p>Most arguments in a waiting area are about who was first. Numbers end them. A roll of paper tickets works, a whiteboard works and a screen works. What matters is that everyone can see the order without asking a barber to stop cutting.</p>
+
+  <h2>Let people leave and come back</h2>
+  <p>A customer who has a number and a time can go for a coffee. That frees a seat, and an open seat is what the next person sees through the window. You need one clear rule for when they return late. A simple one is that the next person in the shop goes first, and the late customer takes the chair after that.</p>
+
+  <h2>Never hold a chair for someone who is not there</h2>
+  <p>If customers can join from home, keep two groups in your head: on the way, and in the shop. Only call people from the second group. It keeps the chairs full, and nobody sitting in front of you watches an empty one.</p>
+
+  <h2>Put breaks into the wait</h2>
+  <p>When one of three barbers stops for lunch, the wait goes up by half. Six people ahead is 40 minutes with three cutting and 60 with two. Stagger the breaks around your own busy hours, and change the time you are quoting as soon as somebody puts the clippers down.</p>
+
+  <h2>Close the line before you close the shop</h2>
+  <p>Decide when the last customer joins, not when the door locks. With three barbers and 20 minute cuts, you get through about nine people an hour. If nine are waiting an hour before closing, the line is full. Say so on the door, and tell people what time you open tomorrow.</p>
+
+  <h2>Write down what happened</h2>
+  <p>Note the number of customers each hour for a month. You will see which hours need another barber and which do not, and you will have a reason for the rota that everyone can check.</p>
+
+  <h2>Where ChairQueue fits</h2>
+  <p>ChairQueue does this arithmetic for you. Customers take a number from their phone or at the desk, the wait changes when a cut ends or a break begins, and only people in the shop are called.</p>
+  <ul>
+    <li><a href={`${base}/barber-queue-system/`}>See everything ChairQueue does</a></li>
+    <li><a href={`${base}/advice/walk-ins-or-appointments/`}>Walk-ins or appointments: which suits your shop?</a></li>
+  </ul>
+</Advice>

@@ -10,6 +10,7 @@
 //   owner         the shop owner (made by the super admin after the partner agreement)
 //   super         the super admin (SNA Tech): every shop
 import type { Perm, StaffInfo } from './cloud';
+import { APP } from './app';
 import { bizOf, business, knownShopIds, shopInfo, shopName, shopsFor, shopsOfBiz } from './shops';
 
 export type Kind = 'guest' | 'customer' | 'barber' | 'desk' | 'staff' | 'coadmin' | 'owner' | 'super';
@@ -97,7 +98,8 @@ export function navFor(x: Access): Link[] {
     return out;
   }
   return [
-    { id: 'home', href: url('/'), label: 'Find a barber' },
+    ...(x.kind === 'guest' && !APP ? [{ id: 'shops', href: url('/barber-queue-system/'), label: 'For barber shops' }] : []),
+    { id: 'home', href: url(APP ? '/' : '/find-a-barber/'), label: 'Find a barber' },
     { id: 'how', href: url('/how-it-works/'), label: 'How it works' },
     { id: 'help', href: url('/help/'), label: 'Help' },
   ];
