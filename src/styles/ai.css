@@ -70,3 +70,10 @@ main.ai .ai__acts .u-hint { margin-inline-start: auto; }
 .ai__hist li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: .6rem; align-items: center; }
 .ai__hist li small { color: var(--muted); }
 @media (max-width: 520px) { .ai__hist li { grid-template-columns: minmax(0, 1fr) auto; } .ai__hist li small:first-child { grid-column: 1 / -1; } }
+
+/* a card with several changes: one tick box for each */
+.ai__row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: .7rem; align-items: center; min-height: 2.75rem; padding: .45rem .7rem; border: 1px solid var(--line2); border-radius: 8px; background: #fff; cursor: pointer; }
+.ai__row input { width: 1.3rem; height: 1.3rem; margin: 0; accent-color: #111214; }
+.ai__row span { display: grid; gap: .1rem; min-width: 0; overflow-wrap: anywhere; }
+.ai__row b { font-weight: 700; }
+.ai__row:has(input:not(:checked)) span { color: var(--muted); }

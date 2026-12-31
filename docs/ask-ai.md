@@ -62,6 +62,28 @@ has never published its Prices page must do that once first. The card warns when
 edits on this device. Publishing this needs the rules put on every database first
 (`node scripts/project/rules.mjs --account <google account> --write`), then the functions, then the site.
 
+### Cards with several changes (off until switched on)
+
+Four more tools put up to 20 changes of one kind on one card, each with its own tick box: prices
+(`suggest_price_list`), new services in a category that is already there (`suggest_new_services`), special dates
+(`suggest_special_dates`), and which barbers are working, on a break or off (`suggest_barbers`). They are in
+`functions/cards.js`. The server checks every change, leaves out the ones it cannot prepare and tells the model why.
+Apply saves the ticked ones together or, if any has changed since, none of them. Prices, services and dates each get
+a line in the history and can be undone one at a time.
+
+They are **off** unless `ASK_AI_LISTS=1` is in `functions/.env.chairqueue`. Off, the model is not told that they exist.
+To switch them on: publish the site first (the page has to know the new cards), add the setting, deploy the
+functions, and say so in the owners' guide (`src/data/guides.ts`). They need no change to the database rules. They
+reach the super admin at once, and each shop that has Ask AI on.
+
+It never removes a service or a category, moves anyone in the queue, or touches sales, percentages, loyalty cards or
+logins, and it sends no message to anyone.
+
+### Once only
+
+Every card has an id of its own. What a card saves in the history is filed under that id, so a second tap, or a tap
+sent again after a lost connection, finds it there and saves nothing twice. An Undo works the same way.
+
 ## Weekly summary
 
 `weekly_summary` works out one whole week (Monday to Sunday) against the week before on the server: takings,
@@ -85,7 +107,8 @@ No question, answer, review or reply is stored.
 `npm run build:test`, then `npm run test:ask`. Claude and Google are replaced by stand-ins.
 
 To try real questions on a made-up shop (local emulators only, nothing real is read or changed):
-`ANTHROPIC_API_KEY=… node scripts/run-questions.mjs`. It asks about 30 questions, including another owner's
+`ANTHROPIC_API_KEY=… node scripts/run-questions.mjs` (with `ASK_AI_LISTS=1` in front to try the cards with several
+changes too). It asks about 30 questions, including another owner's
 shop and trick text in a pasted review, and saves each answer, the look-ups behind it and every figure no
 look-up gave to `.check/ask-questions/results.md`. Without the key a stand-in answers, which checks the set-up only.
 

@@ -8,6 +8,8 @@ import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, 
 import { londonDay } from '../functions/queue/board.js';
 import { addDays } from '../functions/queue/sales.js';
 import { Names, redact } from '../functions/private.js';
+import { rulesFor, suggesters } from '../functions/ask.js';
+import { readFileSync } from 'node:fs';
 import { bizOf, P, seedBusiness, seedStaff, seedSuper, shopIs, url } from './where.mjs';
 
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
@@ -324,6 +326,50 @@ try {
     await fetch(url('menus/a-north/changes/t1'), { method: 'DELETE', headers: ADMIN });
   }
 
+  // ---------- cards with several changes ----------
+  {
+    const suggest = async (who, shop, name, input) => { script = [{ use: [name, input] }, { text: 'Prepared.' }]; const r = await ask(who, shop, 'Please change it'); return { r, s: seen(), c: r.suggestions?.[0] ?? {} }; };
+    const names4 = ['suggest_price_list', 'suggest_new_services', 'suggest_special_dates', 'suggest_barbers'];
+    ok(names4.every((n) => first.body.tools.some((x) => x.name === n)) && /up to 20 changes/.test(first.raw), 'lists: switched on, the model is offered the four tools');
+    const off = suggesters({ 'a-north': { name: 'A North', biz: 'biz-a' } }, new Names([]), Date.now(), [], false);
+    const whys = await Promise.all(names4.map((n) => off(n, { shop: 'a-north' }).catch((e) => e.plain)));
+    ok(whys.every((w) => /no such tool/.test(w)) && !/20 changes|working, on a break/.test(rulesFor(false)) && !/ASK_AI_LISTS/.test(readFileSync('functions/.env.chairqueue', 'utf8')), 'lists: switched off, none of them runs or is mentioned, and the live settings have them off', whys.join());
+    const kept = (await get('menus/a-north')).raw, day = addDays(TODAY, 7);
+    const cats = [{ name: 'Cuts', items: [{ name: 'Fade', price: '£20', note: '' }, { name: 'Buzz', price: '£12', note: '' }, { name: 'Odd', price: 'from £9', note: '' }] }, { name: 'Beards', items: [{ name: 'Trim', price: '£10', note: '' }] }];
+    await put('menus/a-north', { json: JSON.stringify(cats), visit: JSON.stringify({ notice: 'Closed Monday', overrides: [] }), updatedAt: 1 });
+    const was = (await get('menus/a-north')).raw, boardWas = (await get('boards/a-north')).raw;
+
+    let g = await suggest(a, 'a-north', 'suggest_price_list', { shop: 'a-north', changes: [{ service: 'fade', new_price: 21 }, { service: 'Odd', new_price: 10 }, { service: 'Trim', new_price: 11.5 }, { service: 'Fade', new_price: 30 }, { service: 'Buzz', new_price: 12 }, { service: 'Perm', new_price: 12 }] });
+    ok(g.r.suggestions.length === 1 && g.c.action === 'many' && g.c.of === 'price' && /^k[0-9a-f]{20}$/.test(g.c.card) && g.c.rows.map((x) => `${x.n} ${x.item} ${x.from} ${x.to}`).join() === '1 Fade £20 £21,3 Trim £10 £11.50', 'lists: several prices come back on one card, with an id of its own', JSON.stringify(g.r));
+    ok(/NOT DONE/.test(g.s.raw) && g.s.data.left_out.length === 4 && /from £9/.test(g.s.raw) && /given twice/.test(g.s.raw) && /already £12/.test(g.s.raw) && /no service/.test(g.s.raw), 'lists: the model is told which were left out and why', g.s.raw);
+    g = await suggest(a, 'a-north', 'suggest_new_services', { shop: 'a-north', services: [{ category: 'beards', name: ' Beard  Dye ', price: 15, note: 'By Barber A' }, { category: 'Beards', name: 'Beard dye', price: 16 }, { category: 'Perms', name: 'Perm', price: 40 }, { category: 'Cuts', name: 'Cut + Wash', price: 25 }, { category: 'Cuts', name: 'Ring 07700 900123', price: 25 }, { category: 'Cuts', name: 'Free cut', price: 0 }, { category: 'Cuts', name: 'trim', price: 5 }] });
+    ok(g.c.of === 'service' && g.c.rows.length === 1 && g.c.rows[0].item === 'Beard Dye' && g.c.rows[0].cat === 'Beards' && g.c.rows[0].from === null && g.c.rows[0].to.price === '£15' && g.c.rows[0].to.note === 'By Imran' && g.s.data.left_out.length === 6 && !/Imran|900123/.test(g.s.raw), 'lists: a new service, without doubles, made-up categories, joined names, phone numbers or a price of nothing', `${JSON.stringify(g.r)} ${g.s.raw}`);
+    g = await suggest(a, 'a-north', 'suggest_special_dates', { shop: 'a-north', dates: [{ date: day, closed: true }, { date: addDays(day, 1), open: '10:00', close: '14:00' }, { date: addDays(TODAY, -1), closed: true }, { date: 'soon', closed: true }, { date: '2027-99-99', closed: true }] });
+    ok(g.c.of === 'hours' && g.c.rows.length === 2 && g.c.rows[0].to.closed === true && g.c.rows[1].to.close === '14:00' && g.s.data.left_out.length === 3, 'lists: several special dates', `${JSON.stringify(g.r)} ${g.s.raw}`);
+    g = await suggest(a, 'a-north', 'suggest_barbers', { shop: 'a-north', barbers: [{ barber: 'Barber A', state: 'off' }, { barber: 'Barber B', state: 'break' }, { barber: 'Barber Q', state: 'off' }] });
+    ok(g.c.of === 'barber' && g.c.rows.map((x) => `${x.b} ${x.name} ${x.from} ${x.to}`).join() === 'b1 Imran working off,b2 Will working break' && !/Imran|"Will"/.test(g.s.raw) && /They are: Barber A \(working\)/.test(g.s.raw), 'lists: barbers by label, with their names on the card and not sent', `${JSON.stringify(g.r)} ${g.s.raw}`);
+    const chair = { ...(await get('boards/a-north')).data, t: { k1: { n: 1, s: 'chair', at: Date.now(), eta: 0, src: 'desk', b: 'b1', ct: Date.now() } } };
+    await put('boards/a-south', chair);
+    g = await suggest(sup, '', 'suggest_barbers', { shop: 'a-south', barbers: [{ barber: 'Barber A', state: 'off' }] });
+    ok(g.s.error && /customer in the chair/.test(g.s.raw) && !g.r.suggestions.length, 'lists: a barber who is cutting cannot be set as off', g.s.raw);
+    await put('boards/a-south', board({ b1: man('Southerner', 1) }));
+    for (const [name, input, why, label] of [
+      ['suggest_price_list', { shop: 'a-north', changes: Array.from({ length: 21 }, () => ({ service: 'Fade', new_price: 21 })) }, /at most 20/, 'more than 20 changes'],
+      ['suggest_price_list', { shop: 'a-north', changes: [] }, /at least one/, 'an empty card'],
+      ['suggest_price_list', { shop: 'a-north', changes: 'all' }, /at least one/, 'something that is not a list'],
+      ['suggest_price_list', { shop: 'a-north', changes: [null] }, /Nothing was prepared/, 'a change with nothing in it'],
+      ['suggest_barbers', { shop: 'a-north', barbers: [{ barber: 'Barber A', state: 'sacked' }] }, /must be working/, 'a state that does not exist'],
+      ['suggest_price_list', { shop: 'b-high', changes: [{ service: 'Fade', new_price: 21 }] }, /no such shop/, 'another owner’s shop'],
+      ['suggest_barbers', { shop: 'b-high', barbers: [{ barber: 'Rival', state: 'off' }] }, /no such shop/, 'another owner’s barber'],
+      ['suggest_new_services', { shop: 'a-south', services: [{ category: 'Cuts', name: 'Perm', price: 21 }] }, /no such shop/, 'the owner’s shop with Ask AI off'],
+      ['suggest_remove_service', { shop: 'a-north' }, /no such tool/, 'a tool that does not exist (removing a service)'],
+    ]) { g = await suggest(a, 'a-north', name, input); ok(g.s.error && why.test(g.s.raw) && !g.r.suggestions.length, `lists: refused for ${label}`, g.s.raw); }
+    const dateNow = async (p) => (await get(p)).raw.replace(/"updateTime":"[^"]*"/g, '');
+    ok((await dateNow('menus/a-north')) === was.replace(/"updateTime":"[^"]*"/g, '') && (await dateNow('boards/a-north')) === boardWas.replace(/"updateTime":"[^"]*"/g, ''), 'lists: after all of those the server has saved nothing');
+    const d = JSON.parse(kept).fields;
+    await put('menus/a-north', { json: d.json.stringValue, visit: d.visit.stringValue, updatedAt: 1 });
+  }
+
   // ---------- limits, failures, switching off ----------
   const before = (await count('a-north')).n;
   script = [{ fail: 500 }, { fail: 500 }];
@@ -510,6 +556,84 @@ try {
     await (await last.$('[data-apply]')).evaluate((e) => e.click());
     ok(await until(async () => /changed by someone else/.test(await last.evaluate((e) => e.textContent))) && (await menuNow()).cats[0].items[0].price === '£21', 'publish card: a card made before the price was changed elsewhere is refused');
     await A.evaluate(() => localStorage.removeItem('hb-menu-v1:a-north'));
+  }
+  // One card with several changes: only the ticked ones are saved, all together, and once.
+  {
+    const menuNow = async () => { const d = (await get('menus/a-north')).data; return { cats: JSON.parse(d.json), visit: JSON.parse(d.visit ?? '{}') }; };
+    const lines = async () => ((await get('menus/a-north/changes')).raw.match(/"what"/g) ?? []).length;
+    const prices = async () => (await menuNow()).cats.flatMap((c) => c.items.map((i) => `${i.name} ${i.price}`)).join();
+    const start = { json: JSON.stringify([{ name: 'Cuts', items: [{ name: 'Fade', price: '£20', note: '' }, { name: 'Buzz', price: '£12', note: '' }, { name: 'Kids', price: '£9', note: '' }] }]), visit: JSON.stringify({ notice: 'Hello', overrides: [] }), updatedAt: 1 };
+    let answer = null;
+    A.on('response', async (r) => { if (/askAi$/.test(r.url()) && r.request().method() === 'POST') answer = (await r.json().catch(() => null))?.result ?? null; });
+    const show = async (name, input, of) => {
+      const n = (await A.$$('[data-card]')).length;
+      script = [{ use: [name, { shop: 'a-north', ...input }] }, { text: 'I have prepared it. Check the card and tap Apply.' }];
+      await setValue(A, '#ai-q', 'Several changes please');
+      await submit(A, '[data-form]');
+      await until(async () => (await A.$$('[data-card]')).length > n);
+      const c = (await A.$$(`[data-card="${of}"]`)).at(-1);
+      return { c, text: () => c.evaluate((e) => e.textContent), untick: (row) => c.$eval(`[data-row="${row}"]`, (e) => e.click()), apply: () => c.$eval('[data-apply]', (e) => e.click()), says: (re) => until(async () => re.test(await c.evaluate((e) => e.textContent))) };
+    };
+    const threePrices = { changes: [{ service: 'Fade', new_price: 22 }, { service: 'Buzz', new_price: 13 }, { service: 'Kids', new_price: 10 }] };
+    await put('menus/a-north', start);
+    let k = await show('suggest_price_list', threePrices, 'many'), n0 = await lines();
+    ok(/Fade£20 → £22/.test(await k.text()) && /Apply 3 of 3/.test(await k.text()) && /No message is sent to anyone/.test(await k.text()), 'list card: every change with its old and new value, and who is told', await k.text());
+    await shot(A, 'ask-list-card');
+    await k.untick(2);
+    ok(/Apply 2 of 3/.test(await k.text()), 'list card: the button counts what is ticked');
+    await k.apply();
+    ok((await k.says(/2 prices saved and published\. Left as it was: Price of Buzz/)) && (await prices()) === 'Fade £22,Buzz £12,Kids £10' && (await menuNow()).visit.notice === 'Hello' && (await lines()) === n0 + 2, 'list card: only the ticked changes are saved, each with a line in the history', `${await k.text()} ${await prices()} ${await lines()}`);
+    ok(await until(async () => /Price of Kids: £9 to £10/.test(await txt(A, '[data-hist-list]'))), 'list card: they are listed under the changes made');
+    await A.$eval('[data-hist-list] [data-undo]', (e) => e.click());
+    ok(await until(async () => (await prices()) !== 'Fade £22,Buzz £12,Kids £10') && (await lines()) === n0 + 3, 'list card: and each can be undone on its own', await prices());
+
+    // The first tap was saved but its answer was lost: the second tap finds that and saves nothing twice.
+    await put('menus/a-north', start);
+    k = await show('suggest_price_list', { changes: threePrices.changes.slice(0, 2) }, 'many');
+    ok(/Price of Buzz/.test(sent.at(-1).raw) && /left out/.test(sent.at(-1).raw), 'list card: the next question tells the model what was applied and what was left out');
+    const id = answer.suggestions[0].card;
+    await put('menus/a-north', { ...start, json: JSON.stringify([{ name: 'Cuts', items: [{ name: 'Fade', price: '£22', note: '' }, { name: 'Buzz', price: '£13', note: '' }] }]) });
+    for (const x of [1, 2]) await put(`menus/a-north/changes/${id}-${x}`, { what: '{}', at: Date.now(), uid: a.uid, undo: '' });
+    n0 = await lines();
+    await k.apply();
+    ok((await k.says(/2 prices saved/)) && (await prices()) === 'Fade £22,Buzz £13' && (await lines()) === n0, 'list card: a tap sent again after a lost answer saves nothing twice', `${await k.text()} ${await prices()}`);
+
+    await put('menus/a-north', start);
+    k = await show('suggest_price_list', threePrices, 'many');
+    await put('menus/a-north', { ...start, json: start.json.replace('£12', '£14') }); // changed on the Prices page meanwhile
+    n0 = await lines();
+    await k.apply();
+    ok((await k.says(/Nothing was saved: one of these was changed/)) && (await prices()) === 'Fade £20,Buzz £14,Kids £9' && (await lines()) === n0, 'list card: when one has changed since, none is saved', `${await k.text()} ${await prices()}`);
+
+    k = await show('suggest_new_services', { services: [{ category: 'Cuts', name: 'Wash <b>x</b>', price: 5, note: 'Any time' }] }, 'many');
+    ok(/Not on the list → £5, “Any time”/.test(await k.text()) && !(await k.c.$('b b')), 'service card: a new service is shown as text', await k.text());
+    await k.apply();
+    ok((await k.says(/1 service saved/)) && (await prices()).endsWith('Wash <b>x</b> £5'), 'service card: Apply adds it to its category', await prices());
+    await until(async () => /New service: Wash/.test(await txt(A, '[data-hist-list]')));
+    await A.$eval('[data-hist-list] [data-undo]', (e) => e.click());
+    ok(await until(async () => (await prices()) === 'Fade £20,Buzz £14,Kids £9'), 'service card: Undo takes it off again', await prices());
+
+    const day = addDays(TODAY, 9);
+    k = await show('suggest_special_dates', { dates: [{ date: day, closed: true }, { date: addDays(day, 1), open: '10:00', close: '14:00' }] }, 'many');
+    await k.apply();
+    ok((await k.says(/2 dates saved/)) && (await menuNow()).visit.overrides.map((o) => o.date).join() === `${day},${addDays(day, 1)}` && (await menuNow()).visit.notice === 'Hello', 'dates card: both dates are saved and the notice is kept', JSON.stringify((await menuNow()).visit));
+
+    const staffNow = async () => (await get('boards/a-north')).data.staff;
+    k = await show('suggest_barbers', { barbers: [{ barber: 'Barber A', state: 'off' }, { barber: 'Barber B', state: 'break' }] }, 'many');
+    ok(/ImranWorking → Off/.test(await k.text()) && /turned on alerts are told/.test(await k.text()) && /until someone sets them/.test(await k.text()), 'barbers card: names, states and who may be told', await k.text());
+    await k.apply();
+    ok((await k.says(/2 barbers saved/)) && (await staffNow()).b1.on === false && (await staffNow()).b2.on === true && (await staffNow()).b2.brk === true, 'barbers card: Apply sets them on the queue', JSON.stringify(await staffNow()));
+    k = await show('suggest_barbers', { barbers: [{ barber: 'Barber A', state: 'working' }, { barber: 'Barber B', state: 'off' }] }, 'many');
+    const b0 = (await get('boards/a-north')).data;
+    await put('boards/a-north', { ...b0, staff: { ...b0.staff, b2: { ...b0.staff.b2, brk: false } }, t: { k1: { n: 1, s: 'chair', at: Date.now(), eta: 0, src: 'desk', b: 'b2', ct: Date.now() } } });
+    await k.apply();
+    ok((await k.says(/Nothing was saved: one of these/)) && (await staffNow()).b1.on === false, 'barbers card: when one has moved since, none is changed', await k.text());
+    await put('boards/a-north', board({ b1: man('Imran', 1), b2: man('Will', 2) }));
+    await A.setViewport({ width: PHONE.width, height: PHONE.height }); // the width alone: a change to a touch screen would load the page again
+    k = await show('suggest_price_list', { changes: [{ service: 'Fade', new_price: 22 }, { service: 'Kids', new_price: 10 }] }, 'many');
+    ok((await k.c.$$('[data-row]')).length === 2 && await fits(A), 'list card: fits a phone');
+    await shot(A, 'ask-list-phone');
+    await A.setViewport(LAPTOP);
   }
   script = [{ fail: 500 }, { fail: 500 }];
   await setValue(A, '#ai-q', 'Keep my words');
