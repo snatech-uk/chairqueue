@@ -70,12 +70,13 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
 
 <script>
   import { giveFile } from '../../lib/app';
-  import { barberLabel, londonDay, type Board } from '../../lib/board';
-  import { dayLabel, exampleSales, money, pctFor, period, setPct, shiftPeriod, summarize, toCsv, type PayRules, type PeriodKind, type Sale } from '../../lib/sales';
-  import { CONNECTED, esc, localPay, localSales, onDeviceChange, pickBoard, saveLocalPay, saveLocalSale } from '../../lib/store';
+  import { barberLabel, londonDay, openToday, type Board } from '../../lib/board';
+  import { dayLabel, exampleSales, money, pctFor, period, pricesOf, setPct, shiftPeriod, summarize, toCsv, type PayRules, type PeriodKind, type Prices, type Sale } from '../../lib/sales';
+  import { CONNECTED, esc, localPay, localSales, onDeviceChange, saveLocalPay, saveLocalSale } from '../../lib/store';
   import { fetchBoards } from '../../lib/boards';
   import { signInHtml, wireSignIn } from '../../lib/signin';
-  import { shopName } from '../../lib/shops';
+  import { askedShop, followShops, shopName, shopNotFound } from '../../lib/shops';
+  import { servicesFor } from '../../lib/paysheet';
   import * as cloud from '../../lib/cloud';
   import { mountGuide } from '../../lib/guide';
   mountGuide();
@@ -92,13 +93,21 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
 
   let kind: PeriodKind = 'day';
   let anchor = londonDay(Date.now());
-  // A link from the owner's panel can open the reports on one shop.
-  let shop = shops.find((s) => s.id === new URLSearchParams(location.search).get('shop'))?.id ?? '';
-  if (shop) $<HTMLSelectElement>('#rp-shop').value = shop;
+  // A link from the owner's panel can open the reports on one shop. It is looked up live, so a shop
+  // added since this page was built works, and one that does not exist is said to be missing.
+  const shopSel = $<HTMLSelectElement>('#rp-shop');
+  const asked = await askedShop();
+  if (asked === null) shopNotFound(root);
+  let shop = asked ?? '';
+  const addOptions = () => { for (const s of shops) if (![...shopSel.options].some((o) => o.value === s.id)) { const o = new Option(s.name, s.id); o.dataset.s = `${s.id}:name`; shopSel.add(o); } };
+  followShops(shops, () => { addOptions(); if (email) checkShops(); getBoards(); });
+  addOptions();
+  if (shop) shopSel.value = shop;
   let email: string | null = null;
   let owner: boolean | null = null; // null while it is being checked
   let accountMsg = '';
-  let boards: Record<string, Board> = {};
+  let boards: Record<string, Board> | null = null; // null until they have been read
+  let prices: Prices = {}; // each shop's own price list, to split a sale of several services
   let sales: Sale[] = [];
   let rules: Record<string, PayRules> = {};
   let loaded = '';   // which period and shops `sales` holds
@@ -107,7 +116,8 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
   const real = () => Boolean(email && owner);
   let mine = shops.map((s) => s.id); // the shops this login may see the takings of
   const picked = () => (shop ? [shop] : mine);
-  const staffOf = (id: string) => Object.entries(pickBoard(id, boards[id]).board.staff).sort((x, y) => x[1].chair - y[1].chair).map(([bid, s]) => ({ id: bid, label: barberLabel(s), chair: s.chair }));
+  // The shop's barbers, whether or not today's queue has been opened yet: the same list as the queue desk.
+  const staffOf = (id: string) => Object.entries(boards ? openToday(boards[id] ?? null, Date.now()).staff : {}).sort((x, y) => x[1].chair - y[1].chair).map(([bid, s]) => ({ id: bid, label: barberLabel(s), chair: s.chair }));
 
   // ---------- loading ----------
   const load = async () => {
@@ -117,10 +127,11 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
     if (real()) {
       if (key !== loaded) { statusEl.textContent = 'Loading the figures…'; }
       try {
-        const got = await Promise.all(picked().map(async (id) => ({ id, sales: await cloud.loadSales(id, p.from, p.to), rules: await cloud.loadPay(id) })));
+        const got = await Promise.all(picked().map(async (id) => ({ id, sales: await cloud.loadSales(id, p.from, p.to), rules: await cloud.loadPay(id), prices: pricesOf(await servicesFor(id, services)) })));
         if (seq !== loadSeq) return;
         sales = got.flatMap((g) => g.sales);
         rules = Object.fromEntries(got.map((g) => [g.id, g.rules]));
+        prices = Object.fromEntries(got.map((g) => [g.id, g.prices]));
         statusEl.textContent = 'The shop’s real figures. Only the shop owner, co-admins and people given “Takings” access can see them.';
       } catch {
         if (seq !== loadSeq) return;
@@ -162,7 +173,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
     $('[data-label]').textContent = p.label;
     $<HTMLButtonElement>('[data-step="1"]').disabled = shiftPeriod(kind, p.from, 1) > londonDay(Date.now());
 
-    const rep = summarize(sales, rules);
+    const rep = summarize(sales, rules, prices);
     const a = rep.all;
     const given = sales.filter((s) => !s.void && s.disc).length; // member discounts given in this period
     fill($('[data-tiles]'), [
@@ -254,28 +265,29 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
     else if ('print' in d) print();
     else if ('out' in d) cloud.staffSignOut();
   });
-  $<HTMLSelectElement>('#rp-shop').addEventListener('change', (e) => { shop = (e.target as HTMLSelectElement).value; load(); });
+  shopSel.addEventListener('change', () => { shop = shopSel.value; load(); });
   wireSignIn(account, { formId: 'rp-signin' });
 
   // ---------- start ----------
   draw();
-  fetchBoards().then((got) => { if (got) { boards = got; load(); } });
+  const getBoards = () => fetchBoards().then((got) => { if (got) { boards = got; draw(); } });
+  getBoards();
+  // The super admin sees every shop; a shop owner sees all their own shops and nothing else.
+  const checkShops = async () => {
+    const may = await cloud.moneyShops(shops.map((s) => s.id));
+    owner = may.length > 0;
+    const one = may.length === 1 ? may[0] : '';
+    mine = may;
+    [...shopSel.options].forEach((o) => { o.hidden = o.disabled = o.value ? !may.includes(o.value) : Boolean(one); });
+    if (one) shop = one; else if (shop && !may.includes(shop)) shop = '';
+    shopSel.value = shop;
+    load();
+  };
   if (CONNECTED) cloud.onStaff(async (e) => {
     email = e;
     owner = e ? null : false;
     draw();
-    if (e) {
-      // The super admin sees every shop; a shop owner sees all their own shops and nothing else.
-      const may = await cloud.moneyShops(shops.map((s) => s.id));
-      owner = may.length > 0;
-      const sel = $<HTMLSelectElement>('#rp-shop');
-      const one = may.length === 1 ? may[0] : '';
-      mine = may;
-      [...sel.options].forEach((o) => { o.hidden = o.disabled = o.value ? !may.includes(o.value) : Boolean(one); });
-      if (one) shop = one; else if (shop && !may.includes(shop)) shop = '';
-      sel.value = shop;
-    }
-    load();
+    if (e) await checkShops(); else load();
   });
   else load();
   onDeviceChange(() => { if (!real()) load(); });

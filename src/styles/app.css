@@ -90,7 +90,8 @@
 .cq-btn:focus-visible, .cq-hd a:focus-visible, .cq-hd button:focus-visible, .cq-ft a:focus-visible { outline: 2px solid var(--cq-accent); outline-offset: 2px; }
 
 /* ---------- a page that is not for this login ---------- */
-body.cq-guarded main > :not(.cq-guard) { display: none !important; }
+body:is(.cq-guarded, .cq-noshop) main > :not(.cq-guard) { display: none !important; }
+body.cq-guarded .cq-guard[data-shop-missing] { display: none; }
 .cq-guard { display: grid; place-items: center; min-height: 60svh; padding: 2rem 1rem; font-family: var(--cq-font); color: var(--cq-text); }
 .cq-guard__card { width: min(100%, 32rem); padding: 2rem; border: 1px solid var(--cq-line); border-radius: var(--cq-r-lg); background: #fff; box-shadow: var(--cq-shadow); text-align: center; }
 .cq-guard__icon { margin: 0 0 .5rem; font-size: 1.8rem; }
@@ -154,3 +155,9 @@ body.cq-shell { background: #f6f7f9; }
 .cq-viewas small { font-weight: 500; opacity: .9; font-size: .78rem; }
 .cq-viewas button { flex: none; min-height: 2.5rem; padding: 0 .9rem; border: 1px solid rgb(255 255 255 / .7); border-radius: 8px; background: #fff; color: #111214; font: inherit; font-weight: 700; cursor: pointer; }
 .cq-viewas button:hover { background: #f1f1f1; }
+/* On a small screen the bar sits above the bottom menu, and anything else fixed to the bottom sits above the bar. */
+body.cq-viewing { padding-bottom: var(--cq-viewas-h, 4.5rem); }
+@media (max-width: 999px) { body:has(.u-tabbar:not([hidden])) .cq-viewas { bottom: calc(4.6rem + env(safe-area-inset-bottom)); } }
+body.cq-viewing :is(.u-dock, .u-savebar:not(.is-clean)) { bottom: var(--cq-viewas-h, 4.5rem); }
+body.cq-viewing .ai__ask { bottom: calc(var(--cq-tabh, 0px) + var(--cq-viewas-h, 4.5rem) + .6rem); }
+@media (max-width: 999px) { body.cq-viewing:has(.u-tabbar:not([hidden])) .u-savebar:not(.is-clean) { bottom: calc(4.6rem + env(safe-area-inset-bottom) + var(--cq-viewas-h, 4.5rem)); } }

@@ -4,7 +4,7 @@ import { expire, finish, londonDay, openToday, QueueError, type Board } from './
 import { cleanInput, saleFor, type Sale, type SaleInput } from './sales';
 import { read, write, CONNECTED, actLocal, localNames, localSales, newId, onDeviceChange, pickBoard, saveLocalSale, setDemoDevice, setLocalName } from './store';
 import * as cloud from './cloud';
-import { shopsFor } from './shops';
+import { shopReady, shopsFor } from './shops';
 
 const SAY: Record<string, string> = {
   busy: 'That barber has a customer in the chair.',
@@ -14,6 +14,7 @@ const SAY: Record<string, string> = {
 };
 
 export type Desk = ReturnType<typeof createDesk>;
+// `shops` is the page's own list: when a shop is added to it later, call `follow()`.
 export function createDesk(shops: string[], onChange: () => void) {
   let email: string | null = null;
   let role: cloud.Role | null = null;      // null when signed out, or while it is being checked
@@ -24,6 +25,7 @@ export function createDesk(shops: string[], onChange: () => void) {
   const online: Record<string, boolean> = {};
   const names: Record<string, cloud.Names> = {};
   const noNames = new Set<string>(); // shops whose names could not be read yet
+  const followed = new Set<string>(); // shops being listened to
   const ready = new Set<string>();   // shops whose real queue has arrived since signing in
   let lastCard: cloud.LoyaltyCard | null = null; // the loyalty card as the last finished cut left it
   const stamp = () => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date());
@@ -47,9 +49,15 @@ export function createDesk(shops: string[], onChange: () => void) {
     stops.forEach((stop) => stop());
     stops = [];
     ready.clear();
+    followed.clear();
+    follow();
+  };
+  const follow = () => {
     if (!email || !role || role === 'none') return;
     // The super admin's desk follows every shop; anyone else's only the shops they work at.
     for (const shop of mine ? shops.filter((s) => shopsFor(mine!).includes(s)) : shops) {
+      if (followed.has(shop)) continue;
+      followed.add(shop);
       stops.push(cloud.watchBoard(shop, (b, live) => { boards[shop] = b; online[shop] = live; ready.add(shop); tidy(shop); onChange(); }));
       watchNames(shop);
     }
@@ -62,7 +70,8 @@ export function createDesk(shops: string[], onChange: () => void) {
   // Works out what this login is to the shop, then follows the queues it works with.
   const checkRole = () => {
     const e = email;
-    cloud.whoAmI().then((who) => {
+    cloud.whoAmI().then(async (who) => {
+      if (who.staff) await shopReady(who.staff.shop); // their shop may be newer than this page
       if (email !== e) return;
       role = who.role;
       mine = who.staff;
@@ -89,6 +98,7 @@ export function createDesk(shops: string[], onChange: () => void) {
   onDeviceChange(onChange);
 
   return {
+    follow,
     connected: CONNECTED,
     email: () => email,
     // 'owner', 'staff' (a login the owner added) or 'none'.

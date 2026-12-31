@@ -250,7 +250,7 @@ const guest = [
       if (need === 'super') cloud.stopViewAs();
       const viewBar = (label: string | null) => {
         let bar = document.querySelector<HTMLElement>('[data-viewas-bar]');
-        if (!label) { bar?.remove(); return; }
+        if (!label) { bar?.remove(); document.body.classList.remove('cq-viewing'); return; }
         if (!bar) {
           bar = document.createElement('div');
           bar.className = 'cq-viewas';
@@ -259,6 +259,10 @@ const guest = [
           bar.innerHTML = '<span><span><b>Viewing as</b> <span data-viewas-who></span></span><small>Changes you make here are real and saved.</small></span><button type="button" data-viewas-stop>Stop viewing as</button>';
           bar.querySelector('[data-viewas-stop]')!.addEventListener('click', () => { cloud.stopViewAs(); location.href = `${url('/super/')}`; });
           document.body.append(bar);
+          document.body.classList.add('cq-viewing');
+          // Its height, so the page's own bottom bars can sit above it (app.css).
+          const made = bar;
+          new ResizeObserver(() => { if (made.isConnected) document.body.style.setProperty('--cq-viewas-h', `${made.offsetHeight + 12}px`); else document.body.style.removeProperty('--cq-viewas-h'); }).observe(made);
         }
         bar.querySelector('[data-viewas-who]')!.textContent = label;
       };

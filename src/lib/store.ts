@@ -19,7 +19,7 @@ export const CONNECTED = Boolean(PROJECT_ID && import.meta.env.PUBLIC_FB_API_KEY
 export const emulatorPorts = () => { const m = /^(\d{4,5})-(\d{4,5})(?:-(\d{4,5}))?$/.exec(new URLSearchParams(location.search).get('emulator') ?? ''); return { auth: m ? Number(m[1]) : 9099, fs: m ? Number(m[2]) : 8080, fn: m?.[3] ? Number(m[3]) : 5001 }; };
 export const useEmulator = () => /^(localhost|127\.0\.0\.1|.+\.test)$/.test(location.hostname) && new URLSearchParams(location.search).has('emulator');
 
-export type Mine = { shop: string; id: string; name: string; src: 'cloud' | 'local'; at: number; seen?: TicketState };
+export type Mine = { shop: string; id: string; name: string; src: 'cloud' | 'local'; at: number; seen?: TicketState; n?: number }; // n: the ticket number, to know afterwards what became of it
 export type Source = 'cloud' | 'local' | 'example' | 'closed';
 
 export const read = <T,>(k: string): T | null => { try { const x = localStorage.getItem(k); return x ? JSON.parse(x) as T : null; } catch { return null; } };

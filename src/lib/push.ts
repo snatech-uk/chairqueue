@@ -106,6 +106,10 @@ export async function turnOnAlerts(shop: string, id: string, shopName: string): 
     return 'failed';
   }
 }
+// Alerts belong to one ticket: the server forgets this phone when the ticket ends. The number they
+// were turned on for is kept, so the same customer's next ticket that day registers the phone again.
+export const alertTicket = (): number | undefined => read<{ n?: number }>(ALERTS_KEY)?.n;
+export const noteAlertTicket = (n: number): void => { const x = read<object>(ALERTS_KEY); if (x) write(ALERTS_KEY, { ...x, n }); };
 export async function turnOffAlerts(shop: string): Promise<void> {
   write(ALERTS_KEY, null);
   const { dropAlert } = await import('./cloud');

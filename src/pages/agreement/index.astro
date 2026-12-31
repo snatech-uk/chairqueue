@@ -75,7 +75,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   import { shopInfo, shopName, knownShopIds } from '../../lib/shops';
   import { esc } from '../../lib/store';
   import { renderMarkdown } from '../../lib/markdown';
-  import { AGREEMENT_VERSION, agreementText, defaultFields, missingFields, type AgreementFields } from '../../data/agreement';
+  import { AGREEMENT_VERSION, FOUNDING_SHOP, agreementText, defaultFields, missingFields, type AgreementFields } from '../../data/agreement';
 
   const root = document.querySelector<HTMLElement>('[data-agree]')!;
   const base = root.dataset.base ?? '';
@@ -142,7 +142,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     // The newest one the partner still has to act on, or the newest, opens by itself.
     const openId = role === 'owner' ? shown.find((a) => a.status === 'signed')?.id : (shown.find((a) => a.status === 'sent') ?? shown[0])?.id;
     items.innerHTML = shown.length ? shown.map((a) => card(a, a.id === openId)).join('')
-      : `<p class="u-empty">${role === 'owner' ? 'No agreements yet. Write one above.' : 'There is no agreement for your shop yet. SNA Tech will send it to you here.'}</p>`;
+      : `<p class="u-empty">${role === 'owner' ? 'No agreements yet. Write one in the form below.' : 'There is no agreement for your shop yet. SNA Tech will send it to you here.'}</p>`;
     list.hidden = false;
     if (role === 'owner' && !all.length) (newBox as HTMLDetailsElement).open = true;
   };
@@ -159,6 +159,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     const n = (k: string) => Math.max(0, Math.round(Number(f.get(k) ?? 0)) || 0);
     return { shop: s('shop'), partnerEmail: s('partnerEmail').toLowerCase(), shopName: s('shopName'), shopAddress: s('shopAddress'), shopEmail: s('shopEmail'), shopPhone: s('shopPhone'), businessName: s('businessName'), ownerName: s('ownerName'), providerAddress: s('providerAddress'), signerName: s('signerName'), startDate: s('startDate'), firstPayment: s('firstPayment'), payDay: s('payDay'), setupFee: n('setupFee'), monthlyFee: n('monthlyFee'), tryOnLimit: n('tryOnLimit') };
   };
+  const textOf = (d: ReturnType<typeof readForm>) => agreementText(d, d.shop === FOUNDING_SHOP);
   const fillForm = (shop: string) => {
     const i = shopInfo(shop);
     const d = defaultFields({ name: i.name, place: i.place, phone: i.phone });
@@ -180,7 +181,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   document.addEventListener('hb-shops', fillPick);
   if (asked) (newBox as HTMLDetailsElement).open = true;
   $('[data-preview]').addEventListener('click', () => {
-    previewDoc.innerHTML = `<p class="ag__prev-label">Preview: this is the text the partner will sign.</p>${renderMarkdown(agreementText(readForm()))}`;
+    previewDoc.innerHTML = `<p class="ag__prev-label">Preview: this is the text the partner will sign.</p>${renderMarkdown(textOf(readForm()))}`;
     previewDoc.hidden = false;
     previewDoc.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   });
@@ -193,7 +194,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     if (all.some((a) => a.shop === d.shop && a.status !== 'withdrawn' && a.status !== 'active') && !confirm('This shop already has an agreement waiting to be signed. Send another one as well?')) return;
     tell('Sending…');
     try {
-      await api.sendAgreement({ shop: d.shop, title: `ChairQueue partner agreement: ${d.shopName}`, version: AGREEMENT_VERSION, body: agreementText(d), partnerEmail: d.partnerEmail, ownerName: d.ownerName });
+      await api.sendAgreement({ shop: d.shop, title: `ChairQueue partner agreement: ${d.shopName}`, version: AGREEMENT_VERSION, body: textOf(d), partnerEmail: d.partnerEmail, ownerName: d.ownerName });
       tell(`Sent. Send ${d.ownerName} the link chairqueue.com/agreement/: they sign in there with ${d.partnerEmail} (Google, or an email and password) and sign. Once you have countersigned, make them the shop owner on Super admin.`);
       previewDoc.hidden = true;
       await load();

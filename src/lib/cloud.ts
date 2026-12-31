@@ -715,12 +715,13 @@ export const SHOP_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 // server makes the database (it takes a minute or so); only the super admin can ask it to.
 export const addBusiness = (id: string, b: { name: string; prices: 'shop' | 'shared' }) => ask<{ ok: true }>('addBusiness', { id, name: b.name.trim().slice(0, 60), prices: b.prices }, 300_000);
 export const saveBusiness = (id: string, b: { name: string; prices: 'shop' | 'shared' }) => saveBoth(id, ['businesses', id], { name: b.name.trim().slice(0, 60), prices: b.prices, updatedAt: Date.now() });
-export async function createShop(id: string, d: Pick<ShopDetails, 'name' | 'area' | 'place' | 'phone' | 'hours'>, biz: string): Promise<void> {
+export async function createShop(id: string, d: Pick<ShopDetails, 'name' | 'area' | 'place' | 'phone' | 'hours' | 'geo'>, biz: string): Promise<void> {
   if ((await getDoc(doc(fb().db, 'shops', id))).exists()) throw Object.assign(new Error('taken'), { code: 'shop-taken' });
   const now = Date.now();
   await saveBoth(biz, ['shops', id], {
     name: d.name.trim().slice(0, 40), area: d.area.trim().slice(0, 40), place: d.place.trim().slice(0, 160), phone: d.phone.trim().slice(0, 24), hours: d.hours.trim().slice(0, 200),
     directionsUrl: '', website: '', offer: 0, tryOn: 0, tryCap: 0, askAi: 0, askCap: 0, reviews: 0, loyalty: 0, status: 'setup', queue: 1, createdAt: now, updatedAt: now, biz,
+    ...(d.geo ? { lat: d.geo[0], lng: d.geo[1] } : {}),
   });
 }
 // A shop's own price list (and its special dates and notice). The shop owner, co-admins and

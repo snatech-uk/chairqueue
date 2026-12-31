@@ -190,11 +190,11 @@ const icons = {
   import { createDesk } from '../../lib/desk';
   import { finishAndPay, type Service } from '../../lib/paysheet';
   import { signInHtml, wireSignIn } from '../../lib/signin';
-  import { bizOf, shopInfo, shopName, shopsFor, shopsOfBiz } from '../../lib/shops';
+  import { askedShop, bizOf, followShops, shopInfo, shopName, shopNotFound, shopsFor, shopsOfBiz } from '../../lib/shops';
   import { customerContact } from '../../lib/cloud';
   import { esc, newId } from '../../lib/store';
   import * as cloud from '../../lib/cloud';
-  import { inviteText, mountGuide } from '../../lib/guide';
+  import { homePath, inviteKind, inviteText, mountGuide } from '../../lib/guide';
   import { PERM_LABEL } from '../../lib/access';
   import { trackForm } from '../../lib/dirty';
 
@@ -202,7 +202,7 @@ const icons = {
   const services = JSON.parse(root.dataset.services || '[]') as Service[];
   const base = root.dataset.base ?? '';
   const emu = new URLSearchParams(location.search).has('emulator');
-  const tabs = [...document.querySelectorAll<HTMLElement>('[data-tab]')];
+  let tabs = [...document.querySelectorAll<HTMLElement>('[data-tab]')];
   const shops = tabs.map((b) => ({ id: b.dataset.tab!, name: b.textContent!.trim() }));
   const $ = <T extends HTMLElement>(sel: string, el: ParentNode = document) => el.querySelector<T>(sel)!;
   const statusEl = $('#qd-status'), account = $('#qd-account'), linksEl = $('[data-links]'), bannerEl = $('[data-banner]'), qctlEl = $('[data-qctl]');
@@ -210,7 +210,24 @@ const icons = {
   const sheet = $<HTMLDialogElement>('[data-sheet]');
   const fill = (el: HTMLElement, html: string) => { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } };
 
-  let tab = shops.find((s) => s.id === new URLSearchParams(location.search).get('shop'))?.id ?? shops[0].id;
+  // The shop in the link, looked up live: one added since this page was built works straight away,
+  // and one that does not exist is said to be missing, never swapped for another shop.
+  const asked = await askedShop();
+  if (asked === null) shopNotFound(root);
+  const shopIds = shops.map((s) => s.id);
+  const addTabs = () => {
+    for (const s of shops) if (!shopIds.includes(s.id)) {
+      shopIds.push(s.id);
+      const btn = Object.assign(document.createElement('button'), { type: 'button', innerHTML: `<span data-s="${esc(s.id)}:name">${esc(s.name)}</span>` });
+      btn.dataset.tab = s.id;
+      btn.setAttribute('aria-pressed', 'false');
+      $('[data-shop-tabs]').append(btn);
+    }
+    tabs = [...document.querySelectorAll<HTMLElement>('[data-tab]')];
+  };
+  followShops(shops, () => { addTabs(); desk.follow(); draw(); });
+  addTabs();
+  let tab = asked || shops[0].id;
   let accountMsg = '';
   let drawnFor: string | null | undefined;
   const known: Record<string, Set<string>> = {}; // tickets already seen, so new online joiners can be announced
@@ -237,7 +254,7 @@ const icons = {
   const showInvite = (l: cloud.StaffInfo, setLink: boolean) => {
     inviteTo = l.email;
     $('[data-invite-name]').textContent = l.name;
-    inviteBox.value = inviteText({ name: l.name, email: l.email, who: l.role === 'admin' || l.role === 'coadmin' ? 'admin' : l.perms.includes('queue') ? 'desk' : 'barber', shop: shopName(l.shop), setLink });
+    inviteBox.value = inviteText({ name: l.name, email: l.email, who: inviteKind(l), home: homePath(l), shop: shopName(l.shop), setLink });
     inviteLinks();
     inviteEl.hidden = false;
     inviteEl.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -310,7 +327,7 @@ const icons = {
     sheet.showModal();
   };
 
-  const desk = createDesk(shops.map((s) => s.id), () => draw());
+  const desk = createDesk(shopIds, () => draw());
 
   // ---------- drawing ----------
   const drawAccount = () => {
@@ -391,8 +408,13 @@ const icons = {
     // Stop or reopen the queue: always in view on the queue screen, so nobody has to hunt for it.
     qctlEl.hidden = !signedIn || loading || closed || !queueOps;
     qctlEl.classList.toggle('is-stopped', !b.online);
+    // Whether customers can join by themselves is the super admin's switch, and is off until the shop is live.
+    const selfJoin = si.status === 'live' && Boolean(si.queue);
+    const noJoin = si.status === 'setup' ? 'Online joining is not available yet: this shop is still being set up. Add customers here as walk-ins.'
+      : si.status === 'paused' ? 'Online joining is not available: this shop is paused. Add customers here as walk-ins.'
+      : 'Online joining is off for this shop. Add customers here as walk-ins.';
     fill(qctlEl, b.online
-      ? `<span><b>Queue open</b><small>Customers can join from their phones and the door code.</small></span><button type="button" class="u-btn u-btn--danger" data-stop>Stop the queue</button>`
+      ? `<span><b>Queue open</b><small>${selfJoin ? 'Customers can join from their phones and the door code.' : noJoin}</small></span><button type="button" class="u-btn u-btn--danger" data-stop>Stop the queue</button>`
       : `<span><b>Queue stopped</b><small>Nobody new can join from a phone or the door code, and the shop TV says the queue is closed. Everyone already waiting keeps their place. It opens again by itself tomorrow.</small></span><button type="button" class="u-btn u-btn--primary" data-reopen>Reopen the queue</button>`);
     $('[data-online-line]').textContent = b.online ? 'The queue is open. To stop it, use “Stop the queue” on the Queue tab.' : 'The queue is stopped. To reopen it, use “Reopen the queue” on the Queue tab.';
     if (view === 'settings') fillSettings();
@@ -523,9 +545,9 @@ const icons = {
   const roleSel = $<HTMLSelectElement>('[data-pd-role]', personForm), permsBox = $('[data-pd-perms]', personForm), bSel = $<HTMLSelectElement>('[data-pd-b]', personForm);
   let editing: cloud.StaffInfo | null = null;
   const PRESET: Record<string, cloud.Perm[]> = { barber: ['chair'], desk: ['queue', 'settings'], coadmin: ALL };
-  const paintPerms = (keep?: cloud.Perm[]) => {
+  const paintPerms = (keep: cloud.Perm[] = []) => {
     const role = roleSel.value;
-    const ticked = role === 'staff' ? keep ?? [...permsBox.querySelectorAll<HTMLInputElement>('input:checked')].map((i) => i.value as cloud.Perm) : PRESET[role] ?? [];
+    const ticked = role === 'staff' ? keep : PRESET[role] ?? [];
     permsBox.innerHTML = '<legend>What they can open and do</legend>' + ALL.map((p) => `<label class="u-perm"><input type="checkbox" name="perm" value="${p}"${ticked.includes(p) ? ' checked' : ''}${role !== 'staff' || (!full() && !can(p)) ? ' disabled' : ''} /><b>${esc(PERM_LABEL[p][0])}</b><small>${esc(PERM_LABEL[p][1])}${!full() && !can(p) ? ' (you cannot give this: your own login does not have it)' : ''}</small></label>`).join('');
     const chair = ticked.includes('chair');
     $('[data-pd-chair]').hidden = !chair;
@@ -549,7 +571,9 @@ const icons = {
     $('[data-pd-msg]').hidden = true;
     personDlg.showModal();
   };
-  roleSel.addEventListener('change', () => paintPerms());
+  // Custom starts with nothing ticked (or what this person was given before): never what the role
+  // chosen a moment ago would have ticked.
+  roleSel.addEventListener('change', () => paintPerms(editing?.role === 'staff' ? editing.perms : []));
   permsBox.addEventListener('change', () => { $('[data-pd-chair]').hidden = !permsBox.querySelector<HTMLInputElement>('input[value=chair]')?.checked; });
   personForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -582,7 +606,7 @@ const icons = {
         if (!typed) emailed = await cloud.sendSetPassword(made.email, `${siteOrigin()}${base}/signin/`).then(() => true, () => false);
         personDlg.close();
         loginMsg.textContent = !typed
-          ? (emailed ? `Login created for ${made.name}. We have emailed ${made.email} a link to choose their password. Now send the invite below.` : `Login created for ${made.name}, but the password email could not be sent. Ask them to tap “Forgot password” on the sign-in page.`)
+          ? (emailed ? `Login created for ${made.name}. We have emailed ${made.email} a link to choose their password. Now send the invite below: it tells them which email to look for.` : `Login created for ${made.name}, but the password email could not be sent. Ask them to tap “Forgot password” on the sign-in page.`)
           : `Login created for ${made.name}. Now send the invite below.`;
         loginMsg.hidden = false;
         showInvite(made, !typed && emailed);
@@ -657,7 +681,7 @@ const icons = {
     else if (d.remove) { if (confirm('Remove this person from the queue?')) once(() => desk.act(tab, (b, now) => removeTicket(b, d.remove!, now))); }
     else if ('open' in d) once(() => desk.act(tab, (b) => b));
     else if ('stop' in d) { if (confirm(`Stop the queue for ${shopName(tab)}? Nobody new will be able to join from a phone or the door code. Everyone already waiting keeps their place.`)) once(() => desk.act(tab, (b, now) => setOptions(b, { online: false }, now)).then((done) => { if (done) toast('Queue stopped. Press “Reopen the queue” to let people join again.'); })); }
-    else if ('reopen' in d) once(() => desk.act(tab, (b, now) => setOptions(b, { online: true }, now)).then((done) => { if (done) toast('Queue open again. Customers can join.'); }));
+    else if ('reopen' in d) once(() => desk.act(tab, (b, now) => setOptions(b, { online: true }, now)).then((done) => { if (done) toast('Queue open again.'); }));
     else if ('addBarber' in d) editBarber('');
     else if (d.editBarber) editBarber(d.editBarber);
     else if (d.dropBarber) { const s = desk.board(tab).staff[d.dropBarber]; if (confirm(`Remove ${s?.name || 'this barber'} from the shop’s list of barbers?`)) once(() => desk.act(tab, (b, now) => dropBarber(b, d.dropBarber!, now))); }

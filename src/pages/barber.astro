@@ -42,7 +42,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
   import { createDesk } from '../lib/desk';
   import { finishAndPay, type Service } from '../lib/paysheet';
   import { signInHtml, wireSignIn } from '../lib/signin';
-  import { shopName, shopsFor } from '../lib/shops';
+  import { askedShop, followShops, shopName, shopNotFound, shopsFor } from '../lib/shops';
   import { money, type Sale } from '../lib/sales';
   import { changePassword } from '../lib/cloud';
   import { BARBER_KEY, esc, newId, read, write } from '../lib/store';
@@ -60,8 +60,14 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
 
   // Which shop and barber this phone belongs to. Remembered, so the panel opens ready to use.
   type Me = { shop: string; id: string };
+  // The shop in the link is looked up live, so one added since this page was built works too.
+  const asked = await askedShop();
+  if (asked === null) shopNotFound(root);
+  const shopIds = shops.map((s) => s.id);
+  const addIds = () => { for (const s of shops) if (!shopIds.includes(s.id)) shopIds.push(s.id); };
+  followShops(shops, () => { addIds(); desk.follow(); draw(); });
+  addIds();
   let me: Me = read<Me>(BARBER_KEY) ?? { shop: shops[0].id, id: '' };
-  const asked = shops.find((s) => s.id === new URLSearchParams(location.search).get('shop'))?.id;
   if (asked && asked !== me.shop) me = { shop: asked, id: '' };
   if (!shops.some((s) => s.id === me.shop)) me = { shop: shops[0].id, id: '' };
   const setMe = (m: Me) => { me = m; write(BARBER_KEY, m); draw(); };
@@ -92,7 +98,7 @@ const services = menu.flatMap((c) => c.items.map((i) => ({ name: i.name, price: 
     setTimeout(() => t.remove(), action ? 12_000 : 4500);
   };
 
-  const desk = createDesk(shops.map((s) => s.id), () => draw());
+  const desk = createDesk(shopIds, () => draw());
 
   const drawAccount = () => {
     const email = desk.email();

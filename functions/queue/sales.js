@@ -188,7 +188,38 @@ const row = (key, label)=>({
         mins: 0,
         pct: null
     });
-export function summarize(sales, rules) {
+export const pricesOf = (list)=>Object.fromEntries(list.map((x)=>[
+            x.name,
+            x.price
+        ]));
+export const menuPrices = (cats)=>pricesOf(cats.flatMap((c)=>(c?.items ?? []).map((i)=>({
+                name: String(i?.name ?? '').trim(),
+                price: penceOf(i?.price)
+            }))).filter((x)=>x.name));
+export function splitSale(s, list = {}) {
+    const names = s.svc.split(' + ');
+    const known = names.map((n)=>Object.hasOwn(list, n) ? list[n] : null);
+    const off = 1 - (s.disc ?? 0) / 100;
+    const sum = known.reduce((a, x)=>a + (x ?? 0) * off, 0), missing = known.filter((x)=>x === null).length;
+    let weights = names.map(()=>1);
+    if (!missing && sum > 0) {
+        weights = known.map((x)=>x);
+        if (s.free && names.length > 1) weights[weights.indexOf(Math.max(...weights))] = 0;
+    } else if (missing && missing < names.length && sum < s.price) weights = known.map((x)=>x === null ? (s.price - sum) / missing : x * off);
+    const all = weights.reduce((a, x)=>a + x, 0) || 1;
+    let given = 0, soFar = 0;
+    return names.map((name, i)=>{
+        soFar += weights[i];
+        const upTo = i === names.length - 1 ? s.price : Math.round(s.price * soFar / all);
+        const price = upTo - given;
+        given = upTo;
+        return {
+            name,
+            price
+        };
+    });
+}
+export function summarize(sales, rules, prices = {}) {
     const all = row('all', 'All');
     const barbers = new Map(), days = new Map(), services = new Map();
     const seen = new Map();
@@ -222,14 +253,14 @@ export function summarize(sales, rules) {
             if (s.pay === 'cash') r.cash += s.price;
             else if (s.pay === 'online') r.online += s.price;
         }
-        for (const name of s.svc.split(' + ')){
+        for (const { name, price } of splitSale(s, prices[s.shop])){
             const x = services.get(name) ?? {
                 name,
                 count: 0,
                 total: 0
             };
             x.count++;
-            x.total += Math.round(s.price / s.svc.split(' + ').length);
+            x.total += price;
             services.set(name, x);
         }
     }

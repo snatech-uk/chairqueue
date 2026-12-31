@@ -190,6 +190,29 @@ try {
   ok(gone, 'when the cut is finished, the alert address is deleted');
   await shot(P, '3-done');
 
+  // ---- a second visit the same day: alerts were on, so they stay on for the new ticket ----
+  {
+    await waitText(P, '[data-ticket]', /All done, Sam/, 10000);
+    await tap(P, '[data-done]');
+    got.length = 0;
+    await P.waitForSelector('[data-join]:not([disabled])', { timeout: 10000 });
+    await tap(P, '[data-join]');
+    await P.waitForSelector('#join-dialog [data-step="join"]:not([hidden])', { timeout: 15000 });
+    await tap(P, '#join-dialog input[name=eta][value="10"]');
+    await P.$eval('[data-join-form]', (f) => f.requestSubmit());
+    let again = null;
+    for (let i = 0; i < 60 && !again; i++) { await sleep(250); again = await alertDoc(sam); }
+    ok(again?.endpoint?.stringValue === ENDPOINT, 'second visit: this phone is registered again by itself', JSON.stringify(again));
+    ok(await waitText(P, '[data-alerts]', /Turn alerts are on/, 10000), 'second visit: the ticket says alerts are on, and they are');
+    await change({ [`t.\`${sam}\`.s`]: 'here', [`t.\`${sam}\`.arr`]: Date.now(), updatedAt: Date.now() });
+    await tap(D, '[data-call="b1"]');
+    const called = await waitFor('called');
+    ok(/^Number 8: come to chair 1/.test(called?.body ?? ''), 'second visit: it’s your turn is sent for the new number', JSON.stringify(called ?? got));
+    await tap(D, '[data-finish="b1"]');
+    await D.waitForSelector('dialog.pay[open]', { timeout: 8000 }); await sleep(300);
+    await tap(D, '.pay [data-svc="0"]'); await tap(D, '.pay [data-pay="cash"]'); await tap(D, '.pay [data-save]'); await sleep(1500);
+  }
+
   // ---- an address that no longer works is forgotten ----
   {
     const ctx2 = await signedInPhone(browser, 'kim@test.local', 'Kim', PHONE);

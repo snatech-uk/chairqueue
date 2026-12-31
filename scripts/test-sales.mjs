@@ -99,6 +99,16 @@ ok(!('free' in S.cleanInput({ svc: 'Cut', price: 1700, pay: 'cash' })), 'a paid 
 ok(S.cleanSale({ shop: 'kings', day: '2026-12-17', at: now, b: 'b1', bn: 'A', chair: 1, n: 3, src: 'web', svc: 'Cut', price: 0, pay: 'none', free: true, wait: 1, mins: 2 }, 'x').free === true, 'a saved sale reads its loyalty mark back');
 ok(S.toCsv([S.cleanSale({ shop: 'kings', day: '2026-12-17', at: now, b: 'b1', bn: 'A', chair: 1, n: 3, src: 'web', svc: 'Cut', price: 0, pay: 'none', free: true, wait: 1, mins: 2 }, 'x')], {}, (x) => x).split('\r\n')[1].endsWith(',yes'), 'the spreadsheet marks the free haircut');
 
+{
+  const list = S.menuPrices([{ items: [{ name: 'Cut', price: '£17' }, { name: 'Beard', price: '£10' }] }]);
+  const parts = (svc, price, more = {}) => S.splitSale({ svc, price, ...more }, list).map((x) => x.price).join();
+  ok(parts('Cut + Beard', 2700) === '1700,1000', 'a sale of two services is split by their own prices', parts('Cut + Beard', 2700));
+  ok(parts('Cut + Beard', 2430, { disc: 10 }) === '1530,900', 'a discount is shared in proportion', parts('Cut + Beard', 2430, { disc: 10 }));
+  ok(parts('Cut + Beard', 1000, { free: true }) === '0,1000', 'a free haircut comes off the dearest service', parts('Cut + Beard', 1000, { free: true }));
+  ok(parts('Cut + Old service', 2500) === '1700,800', 'a service no longer on the list gets what is left', parts('Cut + Old service', 2500));
+  ok([1, 99, 1001, 2701].every((p) => S.splitSale({ svc: 'Cut + Beard + Cut', price: p }, list).reduce((a, x) => a + x.price, 0) === p), 'the parts always add up to the price paid');
+}
+
 console.log(res.join('\n'));
 console.log(`\n${res.filter((r) => r.startsWith('PASS')).length} of ${res.length} passed`);
 process.exit(res.some((r) => !r.startsWith('PASS')) ? 1 : 0);

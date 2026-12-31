@@ -46,6 +46,7 @@ const qr = await QRCode.toString(joinUrl, { type: 'svg', margin: 1, errorCorrect
   import { boardView, clockText, minsText, type Board } from '../../lib/board';
   import { esc, onDeviceChange, pickBoard, read, write } from '../../lib/store';
   import { fetchBoards } from '../../lib/boards';
+  import { shopInfo } from '../../lib/shops';
 
   const root = document.querySelector<HTMLElement>('.tv')!;
   const shop = root.dataset.shop!;
@@ -114,12 +115,17 @@ const qr = await QRCode.toString(joinUrl, { type: 'svg', margin: 1, errorCorrect
     const v = boardView(board, now);
     // The shop has stopped the queue: say so plainly, and take the join code off the screen.
     const stopped = source === 'cloud' && !board.online;
+    // Not live yet, paused, or walk-ins only: scanning would lead to a page that refuses, so no code.
+    const info = shopInfo(shop);
+    const noJoin = info.status !== 'live' || !info.queue;
+    root.classList.toggle('no-join', noJoin);
     root.dataset.level = stopped ? '0' : String(v.level);
     root.classList.toggle('is-stopped', stopped);
     $('[data-clock]').textContent = clockText(now);
     $('[data-wait]').textContent = stopped ? 'Queue closed' : v.level === 0 ? 'Not cutting right now' : v.minutes === 0 ? 'Walk in now: no wait' : `Walk in now: about ${v.minutes} min`;
     fill($('[data-how]'), stopped
       ? '<b>The queue is closed</b><span>We are not taking any more customers for now. Everyone already waiting will still be seen.</span>'
+      : noJoin ? `<b>Ask your barber for a number</b><span>${info.status === 'setup' ? 'Joining from your phone is not available yet. ' : 'Joining from your phone is not available. '}Only people in the shop are called, in number order.</span>`
       : '<b>Scan to join the queue</b><span>Or follow your number on your phone. Only people in the shop are called, in number order.</span>');
 
     fill($('[data-chairs]'), v.chairs.map((c) => {
@@ -166,6 +172,7 @@ const qr = await QRCode.toString(joinUrl, { type: 'svg', margin: 1, errorCorrect
     .then((c) => c.watchBoard(shop, (b, isLive) => { cloudBoard = b; live = isLive; draw(); }, () => { live = false; draw(); }))
     .catch(() => { poll(); setInterval(poll, 15_000); }); // no live connection on this device: check every 15 seconds instead
   onDeviceChange(draw);
+  document.addEventListener('hb-shops', draw);
   addEventListener('online', draw);
   addEventListener('offline', draw);
   setInterval(draw, 10_000);
@@ -228,7 +235,7 @@ const qr = await QRCode.toString(joinUrl, { type: 'svg', margin: 1, errorCorrect
   .tv__foot { display: flex; align-items: center; gap: 1.4em; padding-top: 1.1em; border-top: 1px solid var(--rule); }
   .tv__qr { flex: none; width: 7.2em; height: 7.2em; padding: .35em; border-radius: .6em; background: #fff; }
   .tv__qr svg { display: block; width: 100%; height: 100%; }
-  .tv.is-stopped .tv__qr { display: none; }
+  .tv.is-stopped .tv__qr, .tv.no-join .tv__qr { display: none; }
   .tv.is-stopped .tv__how b { color: #f0605f; }
   .tv__how { display: grid; gap: .15em; max-width: 34em; }
   .tv__how b { font-family: var(--display); font-weight: 800; font-size: 1.9em; letter-spacing: -.02em; }

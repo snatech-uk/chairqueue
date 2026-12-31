@@ -3,7 +3,9 @@
 // what a partner signs is exactly the text they read. Changing this template changes only
 // agreements made afterwards; agreements already sent or signed keep their own copy.
 // The wording follows the draft "ChairQueue partner agreement: Hampton Barbers" (Claude Docs).
-export const AGREEMENT_VERSION = '2026-12-13';
+export const AGREEMENT_VERSION = '2026-12-31';
+// The first shop on ChairQueue: only its agreement has the founding partner wording and price.
+export const FOUNDING_SHOP = 'hampton-vale';
 
 export type AgreementFields = {
   shopName: string;        // trading name, e.g. Hampton Barbers
@@ -31,7 +33,7 @@ export const defaultFields = (shop: { name: string; place: string; phone: string
 const gbp = (n: number) => `£${n.toLocaleString('en-GB', { maximumFractionDigits: 2 })}`;
 
 // The finished agreement as simple markdown (headings, paragraphs, lists, tables, bold, links).
-export function agreementText(f: AgreementFields): string {
+export function agreementText(f: AgreementFields, founding = false): string {
   return `# ChairQueue partner agreement: ${f.shopName}
 
 ${f.shopName} pays a one-time setup fee of **${gbp(f.setupFee)}** and then **${gbp(f.monthlyFee)} a month** for the ChairQueue system, the website, social media management and basic SEO, all together.
@@ -47,7 +49,7 @@ ${f.shopName} pays a one-time setup fee of **${gbp(f.setupFee)}** and then **${g
 
 In this agreement, "we" means SNA Tech and "you" means ${f.shopName}.
 
-**Why this price.** We have known each other for a long time, and ${f.shopName} is the founding partner of ChairQueue: the first shop to use it. Because of that, the setup fee covers only our costs and the monthly fee is far below what these services cost separately. This price is for ${f.shopName} only.
+${founding ? `**Why this price.** We have known each other for a long time, and ${f.shopName} is the founding partner of ChairQueue: the first shop to use it. Because of that, the setup fee covers only our costs and the monthly fee is far below what these services cost separately. This price is for ${f.shopName} only.` : `**This price** is for ${f.shopName} only.`}
 
 ## 2. What is included
 
@@ -80,7 +82,7 @@ You pay **${gbp(f.setupFee)} once** for setup and **${gbp(f.monthlyFee)} a month
 
 Market prices are published UK price ranges, checked on 13 December 2026. No VAT is added to our fees while SNA Tech Ltd is not VAT registered.
 
-**The founding partner price is fixed for 12 months.** After that, we may change the monthly fee with 60 days' written notice, and you may end the agreement before the new price starts.
+**${founding ? 'The founding partner price' : 'Your price'} is fixed for 12 months.** After that, we may change the monthly fee with 60 days' written notice, and you may end the agreement before the new price starts.
 
 ## 4. Payment, term and ending
 

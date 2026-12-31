@@ -201,7 +201,8 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
 </style>
 
 <script>
-  import { agoText, arrive, boardView, clockText, join, leave, londonDay, ord, placeOf, runLate, GRACE_MIN, MAX_LINE, QueueError, type Board, type BoardView } from '../../lib/board';
+  import { agoText, arrive, boardView, clockText, expire, join, leave, londonDay, ord, placeOf, runLate, wasServed, GRACE_MIN, MAX_LINE, QueueError, type Board, type BoardView } from '../../lib/board';
+  import { alertTicket, noteAlertTicket } from '../../lib/push';
   import { signInHtml, wireSignIn } from '../../lib/signin';
   import { bizOf, knownShopIds, shopInfo, shopName, shopsOfBiz } from '../../lib/shops';
   import { TICKET_KEY, actLocal, esc, metresBetween, newId, onDeviceChange, pickBoard, read, setLocalName, write, type Mine } from '../../lib/store';
@@ -261,6 +262,8 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   let watching = false;
   const phone = () => import('../../lib/native'); // the phone's own features, in the app only
   const pick = (k: string) => pickBoard(k, cloud[k]);
+  // Whether a ticket still counts: one whose time has run out stays on the board until the shop's next change.
+  const holds = (b: Board | undefined, id: string) => Boolean(b && expire(b, Date.now()).t[id]);
   // This page shows a ticket for its own shop only. One held at another shop gets a link instead.
   const here = () => (mine && mine.shop === shop ? mine : null);
   const say = (el: Element, t: string) => { if (el.textContent !== t) el.textContent = t; };
@@ -335,7 +338,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     set('headline', pending ? '…' : v.headline);
     set('unit', pending ? '' : v.unit);
     set('range', pending ? 'One moment' : cap(v.range));
-    set('barbers', pending ? '–' : String(v.barbers));
+    set('barbers', pending ? '–' : String(v.inChair)); // cutting right now, not every barber on shift
     set('free', pending ? '–' : String(v.freeChairs));
     set('waiting', pending ? '–' : String(v.waiting));
     set('ago', pending ? '' : agoText(updatedAt, now));
@@ -406,15 +409,20 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   const LIVE = '<span class="u-live"><i></i>Live</span>';
   const PERF = '<div class="u-perf" aria-hidden="true"></div>';
 
+  // "I'm here" works from the shop's position on the map. A shop without one checks people in by its
+  // door code or at the desk, so its ticket says that instead of offering a button that cannot work.
+  const canCheckIn = () => Boolean(shopInfo(shop).geo ?? geo[shop]);
   // Draws the ticket and says what the line summary should read.
   const paintTicket = (now: number): { sum: string; lineNote: string; id: string } => {
-    const m = here();
+    let m = here();
     let html = '', state = '', sum = '', lineNoteText = '';
     if (m) {
       const { board, source } = pick(shop);
       const where = esc(shopName(shop));
       const k = board.t[m.id];
       const place = placeOf(board, m.id, now);
+      // Keep the ticket's number, to know later what became of it even if this page was closed.
+      if (k && m.n !== k.n) { m = mine = { ...m, n: k.n }; write(TICKET_KEY, m); }
       if (m.src === 'cloud' && source !== 'cloud' && !loaded) {
         state = 'checking';
         html = `<article class="u-pass" aria-label="Your ticket"><header class="u-pass__top"><span>Your ticket</span></header><p class="u-pass__place">Checking your place in the queue…</p><p class="u-pass__time">${where}</p></article>`;
@@ -461,7 +469,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
           ${msg ? `<p class="u-pass__msg" role="status">${esc(msg)}</p>` : ''}
           ${PERF}
           <div class="u-pass__acts">
-            ${inShop ? `<p class="u-pass__sub">Take a seat and watch the shop screen for number ${tk.n}.</p>` : '<button type="button" class="u-btn u-btn--primary u-btn--lg u-btn--block" data-here>I’m here</button>'}
+            ${inShop ? `<p class="u-pass__sub">Take a seat and watch the shop screen for number ${tk.n}.</p>` : canCheckIn() ? '<button type="button" class="u-btn u-btn--primary u-btn--lg u-btn--block" data-here>I’m here</button>' : `<p class="u-pass__sub" data-here-how><b>When you get to the shop:</b> scan the code on the door, or tell your barber you’re number ${tk.n}.</p>`}
             <div>${inShop || tk.late ? '' : quiet('Running late', 'data-late')}${!inShop && APP && nearReminder ? quiet(remindOn ? 'Arrival reminder is on' : 'Remind me when I get there', 'data-remind') : ''}${APP ? quiet('Share', 'data-share') : ''}${quiet('Leave the queue', 'data-leave')}</div>
           </div>
           ${alertsHtml(m)}
@@ -469,7 +477,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
         if (first && inShop && lastAhead !== Infinity && lastAhead > 0) notify('You’re next at ' + shopName(shop), `Number ${tk.n}: a barber will call you in a moment.`);
         if (overdue && !toldLate) { toldLate = true; notify('Are you nearly at ' + shopName(shop) + '?', `Your place lapses at ${lapses}.`); }
         lastAhead = ahead;
-      } else if (m.seen === 'chair') {
+      } else if (m.seen === 'chair' || wasServed(board, m.n)) {
         state = 'gone';
         html = `<article class="u-pass is-done" aria-label="Your ticket">
           <header class="u-pass__top"><span>Thank you</span></header>
@@ -529,6 +537,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     }
     const t = paintTicket(now);
     if (APP) showLive(now);
+    keepAlerts();
     // The shop stopped the queue while this customer holds a ticket: tell them their place is safe.
     $('[data-stopped-note]').hidden = pending || cur.source === 'closed' || cur.board.online || !t.id;
     // First visit, no ticket: a short "how it works" card, until they close it or take a ticket.
@@ -553,7 +562,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     say(lineNote, t.lineNote || 'Only people in the shop are called, in number order.');
 
     // A live ticket at one of the other shops: link to it instead of offering a second one here.
-    const other = mine && mine.shop !== shop && pick(mine.shop).board.t[mine.id] ? mine : null;
+    const other = mine && mine.shop !== shop && holds(pick(mine.shop).board, mine.id) ? mine : null;
     elseEl.hidden = !other;
     if (other) { elseEl.href = `${base}/queue/${other.shop}/${params.has('emulator') ? '?emulator' : ''}`; fill(elseEl, `<span>You have a ticket at ${esc(shopName(other.shop))}.</span><b>Open my ticket →</b>`); }
     const info = shopInfo(shop);
@@ -620,7 +629,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   // Signed in on a new phone or after clearing the browser: pick the ticket up again.
   const adopt = () => {
     if (!acct || mine) return;
-    for (const s of shops) if (cloud[s.id]?.t[acct.uid]) { setMine({ shop: s.id, id: acct.uid, name: profile?.name ?? '', src: 'cloud', at: Date.now() }); follow(); if (dialog.open) dialog.close(); break; }
+    for (const s of shops) if (holds(cloud[s.id], acct.uid)) { setMine({ shop: s.id, id: acct.uid, name: profile?.name ?? '', src: 'cloud', at: Date.now() }); follow(); if (dialog.open) dialog.close(); break; }
   };
   const showStep = () => {
     const step = !isCloud() ? 'join' : !acctKnown ? 'wait' : !acct ? 'signin' : !profileKnown ? 'wait' : !profile || editing ? 'profile' : 'join';
@@ -695,8 +704,20 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     alertBusy = true; alertNote = ''; render();
     const r = await turnOnAlerts(shop, m.id, shopName(shop));
     alertBusy = false;
+    const n = pick(shop).board.t[m.id]?.n;
+    if (r === 'on' && n) noteAlertTicket(n);
     alertNote = r === 'failed' ? 'Alerts could not be turned on just now. Check your connection and try again.' : '';
     render();
+  };
+  // Alerts were on for an earlier ticket today: the server has let go of this phone since, so
+  // register it again for this one. If that fails, the ticket shows the button to turn them on.
+  const keepAlerts = async () => {
+    const m = here(), n = m ? pick(shop).board.t[m.id]?.n : undefined;
+    if (!m || m.src !== 'cloud' || !n || alertBusy || !alertsOn(shop, m.id) || alertTicket() === n) return;
+    alertBusy = true;
+    await turnOffAlerts(shop).catch(() => { /* already gone */ });
+    alertBusy = false;
+    await alertsOnNow();
   };
   // The customer picks how early the first alert comes.
   const chooseLead = (mins: number) => {
