@@ -143,6 +143,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
             <input class="u-input" name="name" maxlength="24" autocomplete="given-name" placeholder="e.g. Sam" />
           </label>
           <p class="u-join__as" data-join-as hidden>Joining as <b></b><button type="button" class="u-link" data-edit-profile>Change my details</button></p>
+          <div class="u-trip u-join__home" data-join-trip hidden></div>
           <fieldset class="u-pick u-join__home">
             <legend>How far away are you?</legend>
             {etas.map(([m, t]) => <label><input type="radio" name="eta" value={m} checked={m === 10} /><span>{t}</span></label>)}
@@ -208,9 +209,10 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   import { TICKET_KEY, actLocal, esc, metresBetween, newId, onDeviceChange, pickBoard, read, setLocalName, write, type Mine } from '../../lib/store';
   import { fetchBoards } from '../../lib/boards';
   import { APP } from '../../lib/app';
-  import { liveMoved, liveState, type LiveState } from '../../lib/alerts';
+  import { EARLY_MIN, liveMoved, liveState, setOff, type LiveState } from '../../lib/alerts';
+  import { beThereIn, byText, milesText, roundPlace, tripText, usualBy, type By, type Travel } from '../../lib/travel';
   import { wantFor } from '../../lib/tryon';
-  import { alertLead, alertSupport, alertsBlocked, alertsOn, canInstall, install, isApp, setAlertLead, showHere, turnOffAlerts, turnOnAlerts } from '../../lib/push';
+  import { alertLead, alertSupport, alertsBlocked, alertsOn, canInstall, forgetTrip, install, isApp, myTrip, setAlertLead, setTrip, showHere, tripNow, turnOffAlerts, turnOnAlerts } from '../../lib/push';
 
   const root = document.querySelector<HTMLElement>('[data-queue-page]')!;
   const shop = root.dataset.queuePage!;
@@ -292,18 +294,21 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
   const setMine = (m: Mine | null) => {
     mine = m;
     write(TICKET_KEY, m);
-    if (!m) { stopFollow?.(); stopFollow = null; if (APP) { live = null; phone().then((n) => n.endTicketExtras()); } }
+    if (!m) { forgetTrip(); stopFollow?.(); stopFollow = null; if (APP) { live = null; phone().then((n) => n.endTicketExtras()); } }
   };
-  // iPhone app: while turn alerts are on, the place in the queue is on the lock screen too.
+  // In the app, while turn alerts are on, the place in the queue is on the lock screen too.
   let live: LiveState | null = null;
   const showLive = (now: number) => {
     const m = here();
     if (!m || m.src !== 'cloud' || !alertsOn(shop, m.id)) return;
-    const is = liveState(pick(shop).board, m.id, now);
-    if (!is) { if (live) { live = null; phone().then(async (n) => { if (n.isIos()) await n.cq.endLive(); }); } return; }
+    // Not until this phone is registered for this ticket (keepAlerts): the card's own address is saved with it.
+    const n = pick(shop).board.t[m.id]?.n;
+    if (n && alertTicket() !== n) return;
+    const is = liveState(pick(shop).board, m.id, now, tripNow(shop));
+    if (!is) { if (live) { live = null; phone().then((n) => n.cq.endLive()); } return; }
     if (!liveMoved(live, is)) return;
     live = is;
-    phone().then(async (n) => { if (n.isIos()) await n.cq.live({ ...is, shop: shopName(shop), number: pick(shop).board.t[m.id]!.n }); }).catch(() => { /* switched off in Settings */ });
+    phone().then((n) => n.cq.live({ ...is, shop: shopName(shop), number: pick(shop).board.t[m.id]!.n, url: `/queue/${shop}/` })).catch(() => { /* switched off in Settings */ });
   };
   if (APP) phone().then(async (n) => { if (n.isIos()) await n.cq.addListener('liveToken', async ({ token }) => {
     const m = here();
@@ -406,6 +411,19 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     const app = canInstall() && !isApp() ? `<div>${quiet('Add ChairQueue to my home screen', 'data-install')}</div>` : '';
     return `<div class="u-alerts" data-alerts>${inner}${alertNote ? `<p class="u-pass__msg" role="status">${esc(alertNote)}</p>` : ''}${app}</div>`;
   };
+  // The journey: how far, how long by car and on foot, and when to set off.
+  let tripBusy = false, tripNote = '', joinTrip: { t: Travel; by: By } | null = null;
+  const waysHtml = (t: Travel, by: By) => `<p class="u-trip__far"><b>${milesText(t.car.m || t.walk.m)}</b> to the shop${t.about ? ', roughly' : ''}</p><div class="u-pick" role="group" aria-label="How are you travelling?">${(['car', 'walk'] as By[]).map((w) => `<button type="button" data-trip-by="${w}" aria-pressed="${w === by}"><span><b>${tripText(t[w].mins)}</b>${byText(w)}</span></button>`).join('')}</div>`;
+  const askHtml = (label: string) => `<button type="button" class="u-btn u-btn--block u-trip__ask" data-trip${tripBusy ? ' disabled' : ''}>${tripBusy ? 'Checking the distance…' : label}</button><p class="u-trip__s">${tripNote ? esc(tripNote) : 'We use your location once for this and do not keep it.'}</p>`;
+  const tripHtml = (m: Mine, now: number) => {
+    if (m.src !== 'cloud' || !(shopInfo(shop).geo ?? geo[shop])) return '';
+    const t = myTrip(shop);
+    if (!t) return `<div class="u-trip" data-trip-box>${askHtml('How long will it take me to get there?')}</div>`;
+    const off = setOff(pick(shop).board, m.id, now, tripNow(shop));
+    const when = !off ? 'That’s more than 3 hours away.' : now >= off.leave ? 'Set off now' : `Set off at about ${clockText(off.leave)}`;
+    const why = !off ? '' : now >= off.leave ? (now + t[t.by].mins * 60_000 > off.by + GRACE_MIN * 60_000 ? 'You may not make it in time. Tap “Running late” to hold your place a little longer.' : 'to be there in time for your turn.') : `to be there by ${clockText(off.by)}.${alertsOn(shop, m.id) ? ' We’ll tell you when it’s time, even with the screen locked.' : alertSupport() === 'yes' && !alertsBlocked() ? ' Turn alerts on below and we’ll tell you when it’s time.' : ''}`;
+    return `<div class="u-trip" data-trip-box>${waysHtml(t, t.by)}<p class="u-trip__when" role="status"><b>${when}</b> ${why}</p><p class="u-trip__s">${tripNote ? `${esc(tripNote)} ` : ''}<button type="button" class="u-link" data-trip${tripBusy ? ' disabled' : ''}>${tripBusy ? 'Checking…' : 'Update from where I am now'}</button></p></div>`;
+  };
   const LIVE = '<span class="u-live"><i></i>Live</span>';
   const PERF = '<div class="u-perf" aria-hidden="true"></div>';
 
@@ -470,6 +488,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
           ${PERF}
           <div class="u-pass__acts">
             ${inShop ? `<p class="u-pass__sub">Take a seat and watch the shop screen for number ${tk.n}.</p>` : canCheckIn() ? '<button type="button" class="u-btn u-btn--primary u-btn--lg u-btn--block" data-here>I’m here</button>' : `<p class="u-pass__sub" data-here-how><b>When you get to the shop:</b> scan the code on the door, or tell your barber you’re number ${tk.n}.</p>`}
+            ${inShop ? '' : tripHtml(m, now)}
             <div>${inShop || tk.late ? '' : quiet('Running late', 'data-late')}${!inShop && APP && nearReminder ? quiet(remindOn ? 'Arrival reminder is on' : 'Remind me when I get there', 'data-remind') : ''}${APP ? quiet('Share', 'data-share') : ''}${quiet('Leave the queue', 'data-leave')}</div>
           </div>
           ${alertsHtml(m)}
@@ -575,6 +594,9 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
 
   // ---- arriving ----
   const manual = 'When you’re at the shop, scan the code on the door or tell your barber your number.';
+  type Place = { latitude: number; longitude: number; accuracy: number };
+  const whereNow = (ask: boolean): Promise<Place> => APP ? phone().then((n) => n.whereAmI(ask))
+    : new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok(p.coords), no, { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 }) : no(new Error('no location')));
   const checkIn = (silent = false) => {
     const m = here();
     if (!m) return;
@@ -582,9 +604,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     const g = shopInfo(shop).geo ?? geo[shop];
     if (!g || (!APP && !navigator.geolocation)) return tell(manual);
     tell('Checking where you are…');
-    const where: Promise<{ latitude: number; longitude: number; accuracy: number }> = APP ? phone().then((n) => n.whereAmI(!silent))
-      : new Promise((ok, no) => navigator.geolocation.getCurrentPosition((p) => ok(p.coords), no, { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 }));
-    where.then(async (at) => {
+    whereNow(!silent).then(async (at) => {
       const d = metresBetween(at, g);
       if (d - Math.min(at.accuracy || 0, 100) <= ARRIVE_M) {
         write(GEO_OK, 1);
@@ -595,6 +615,53 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
       }
     }, () => tell(`We couldn’t check your location. ${manual}`));
   };
+  // How long the journey takes, from where the phone is now. The place is rounded to about 100
+  // metres, used for this one answer and not kept, here or on the server.
+  const measure = async (ask: boolean): Promise<Travel | null> => {
+    const g = shopInfo(shop).geo ?? geo[shop];
+    if (!g || tripBusy) return null;
+    tripBusy = true; tripNote = ''; render(); paintJoinTrip();
+    try {
+      let at: Place;
+      try { at = await whereNow(ask); }
+      catch { tripNote = `We couldn’t find where you are. Allow location for ${APP ? 'ChairQueue' : 'this site'} and try again.`; return null; }
+      api ??= await import('../../lib/cloud');
+      return await api.travelTime(shop, [roundPlace(at.latitude), roundPlace(at.longitude)], g);
+    } catch (e) {
+      tripNote = /resource-exhausted/.test(String((e as { code?: string }).code)) ? 'You have checked a few times already. Please try again later.' : 'We couldn’t work that out just now. Please try again.';
+      return null;
+    } finally { tripBusy = false; render(); paintJoinTrip(); }
+  };
+  const saveTrip = async (t: Travel, by: By) => {
+    const m = here();
+    if (!m) return;
+    try { await setTrip(shop, m.id, t, by); } catch { tripNote = 'That could not be saved for your alerts. Check your connection and try again.'; }
+    render();
+  };
+  const askTrip = async (ask = true) => { const was = myTrip(shop), t = await measure(ask); if (t) await saveTrip(t, was?.by ?? usualBy(t)); };
+  // Still on the way with this page open: look again now and then, only where location is already allowed.
+  const freshTrip = async () => {
+    const m = here(), t = myTrip(shop);
+    if (!m || !t || Date.now() - t.at < 10 * 60_000 || document.visibilityState !== 'visible' || pick(shop).board.t[m.id]?.s !== 'way') return;
+    try { if (APP ? await (await phone()).locationAllowed() : (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted') await askTrip(false); } catch { /* not supported */ }
+  };
+  setInterval(freshTrip, 60_000);
+  document.addEventListener('visibilitychange', freshTrip);
+  // The same when joining: it fills in when the customer can be at the shop.
+  const paintJoinTrip = () => {
+    const box = $('[data-join-trip]');
+    box.hidden = !isCloud() || !(shopInfo(shop).geo ?? geo[shop]);
+    if (!joinTrip) { fill(box, askHtml('Work it out from where I am')); return; }
+    const { t, by } = joinTrip, v = boardView(pick(shop).board, Date.now());
+    const eta = beThereIn(t[by].mins, Number.isFinite(v.minutes) ? v.minutes : 0, EARLY_MIN);
+    if (t[by].mins <= 178) {
+      form.querySelector<HTMLInputElement>('input[name=eta][value=other]')!.checked = true;
+      etaOther.hidden = false;
+      etaOther.querySelector('input')!.value = String(eta);
+    }
+    fill(box, `${waysHtml(t, by)}<p class="u-trip__s">${t[by].mins > 178 ? 'That’s too far to hold a place for.' : `We’ve filled in ${tripText(eta)}, so you arrive around ${clockText(Date.now() + eta * 60_000)}, near your turn. You can change it.`}</p>`);
+  };
+
   // iPhone app: the phone itself reminds the customer to tap "I'm here" when it gets to the shop.
   // The phone does the checking; ChairQueue is never told where it is.
   let nearReminder = false, remindOn = false;
@@ -683,8 +750,10 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     if (joinBtn.disabled || here() || dialog.open) return;
     dialog.classList.toggle('is-door', atDoor);
     if (isCloud()) watchAccount();
+    joinTrip = null; tripNote = '';
     dialog.showModal();
     showStep();
+    paintJoinTrip();
   };
   const leaveQueue = async () => {
     const m = here();
@@ -744,7 +813,13 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     else if (t.closest('[data-late]')) act((b, id, now) => runLate(b, id, now)).then((ok) => { if (ok) { toldLate = false; note = 'Thanks for letting us know. Your place is held 10 minutes longer.'; render(); } });
     else if (t.closest('[data-done]')) { setMine(null); note = ''; render(); }
     else if (t.closest('[data-alerts-on]')) alertsOnNow();
-    else if (t.closest('[data-alerts-off]')) { alertNote = ''; turnOffAlerts(shop).catch(() => {}).finally(render); render(); }
+    else if (t.closest('[data-trip]')) { if (dialog.open) measure(true).then((x) => { if (x) { joinTrip = { t: x, by: usualBy(x) }; paintJoinTrip(); } }); else askTrip(); }
+    else if (t.closest('[data-trip-by]')) {
+      const by = t.closest<HTMLElement>('[data-trip-by]')!.dataset.tripBy as By;
+      if (dialog.open) { if (joinTrip) { joinTrip = { ...joinTrip, by }; paintJoinTrip(); } }
+      else { const x = myTrip(shop); if (x) saveTrip(x, by); }
+    }
+    else if (t.closest('[data-alerts-off]')) { alertNote = ''; if (APP) { live = null; phone().then((n) => n.cq.endLive()).catch(() => { /* none shown */ }); } turnOffAlerts(shop).catch(() => {}).finally(render); render(); }
     else if (APP && t.closest('[data-remind]')) remind();
     else if (APP && t.closest('[data-share]')) phone().then((n) => n.shareLink(shopName(shop), `The queue at ${shopName(shop)}, live on ChairQueue`, `${n.SITE}/queue/${shop}/`));
     else if (APP && t.closest('[data-app-settings]')) phone().then((n) => n.cq.openSettings());
@@ -800,6 +875,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
         m = { shop, id, name, src: 'local', at: Date.now() };
       }
       setMine(m);
+      if (joinTrip && m.src === 'cloud') { await keepAlerts(); await saveTrip(joinTrip.t, joinTrip.by); } // alerts left on from an earlier ticket first: the journey is kept with them
       lastAhead = Infinity; toldTurn = false; toldLate = false; note = '';
       form.reset();
       dialog.close();

@@ -36,5 +36,6 @@ go "https://chairqueue.com/queue/hampton-vale/"; shot 3-shop
 go "chairqueue://app/guides"; shot 4-guides
 go "chairqueue://signin"; shot 5-signin
 go "chairqueue://app/loyalty"; shot 6-loyalty
+bash scripts/app/android-card.sh 7
 if adb logcat -d | grep -q "FATAL EXCEPTION"; then adb logcat -d | grep -A25 "FATAL EXCEPTION"; exit 1; fi
 echo "The app opened, its tab bar works, and nothing crashed."
