@@ -40,7 +40,7 @@ import Base from '../../layouts/Base.astro';
           </div>
           <p class="u-msg" data-msg role="alert" hidden></p>
         </form>
-        <p class="u-hint">AI can be wrong, so check figures that matter on Takings. It can only look things up, never change anything. Please leave out customers’ names, phone numbers and other personal details. Your question and the shop’s figures it needs go to Anthropic, the company that makes the AI, outside the UK. Barbers’ names are hidden, customers’ details are never sent, and ChairQueue keeps no copy of the conversation.</p>
+        <p class="u-hint">AI can be wrong, so check figures that matter on Takings. It never changes anything by itself: where it suggests a change, nothing is saved until you tap Apply. Please leave out customers’ names, phone numbers and other personal details. Your question and the shop’s figures it needs go to Anthropic, the company that makes the AI, outside the UK. Barbers’ names are hidden, customers’ details are never sent, and ChairQueue keeps no copy of the conversation.</p>
       </div>
     </div>
   </main>
@@ -48,6 +48,7 @@ import Base from '../../layouts/Base.astro';
 
 <script>
   import * as cloud from '../../lib/cloud';
+  import { setOptions, type Board, type LiveMode } from '../../lib/board';
   import { renderMarkdown } from '../../lib/markdown';
   import { openTool } from '../../lib/shop-tool';
 
@@ -70,6 +71,68 @@ import Base from '../../layouts/Base.astro';
   const restart = () => {
     turn++; talk = []; names = []; busy = false; send.disabled = false; log.replaceChildren(); fresh.hidden = true; $('[data-hello]').hidden = false; $('[data-used]').textContent = ''; say('');
   };
+
+  // ---------- a change Ask AI has prepared ----------
+  // Nothing is saved until Apply is tapped. It is then saved here, under this person's own login,
+  // exactly as the queue desk saves it, and the database rules decide whether they may.
+  const LEVEL: Record<string, string> = { auto: 'Worked out from the queue', quiet: 'Quiet: walk straight in', steady: 'Short wait', busy: 'Busy', 'very-busy': 'Very busy', paused: 'Not cutting right now' };
+  const TITLE = { note: 'Message customers see on the queue', avg: 'Minutes allowed per cut', mode: 'How busy the shop looks', online: 'Online joining' };
+  const shown = (s: cloud.Suggestion, v: string | number | boolean) => s.action === 'note' ? (v ? `“${v}”` : 'No message') : s.action === 'avg' ? `${v} minutes` : s.action === 'mode' ? LEVEL[String(v)] ?? String(v) : v ? 'Open: customers can join from a phone' : 'Stopped: nobody new can join from a phone or the door code';
+  const SEEN = { note: 'Customers will read these exact words on their phones and on the shop TV.', avg: 'Waiting times shown to customers are worked out from this.', mode: 'Customers see this on the shop’s page.', online: 'Everyone already waiting keeps their place, and walk-ins can still be added at the desk.' };
+  class Stale extends Error {}
+  function card(s: cloud.Suggestion, at: number): HTMLElement {
+    const el = document.createElement('section');
+    el.className = 'ai__card';
+    el.dataset.card = s.action;
+    const row = (label: string, value: string, cls = '') => { const p = document.createElement('p'); p.className = cls; const b = document.createElement('small'); b.textContent = label; const v = document.createElement('span'); v.textContent = value; p.append(b, v); return p; };
+    const head = document.createElement('b');
+    head.textContent = `Suggested change: ${TITLE[s.action]}`;
+    const where = document.createElement('small');
+    where.textContent = s.shopName;
+    const note = document.createElement('p');
+    note.className = 'u-hint';
+    note.textContent = `${SEEN[s.action]} Nothing changes until you tap Apply.`;
+    const acts = document.createElement('div');
+    acts.className = 'ai__cardActs';
+    const apply = document.createElement('button'), skip = document.createElement('button');
+    apply.type = skip.type = 'button';
+    apply.className = 'u-btn u-btn--primary';
+    apply.textContent = 'Apply';
+    apply.dataset.apply = '';
+    skip.className = 'u-btn';
+    skip.textContent = 'Don’t change';
+    skip.dataset.skip = '';
+    const state = document.createElement('p');
+    state.className = 'ai__cardState';
+    state.setAttribute('role', 'status');
+    state.hidden = true;
+    // The conversation remembers what became of the card, so a later question is answered knowing it.
+    const mine = turn, end = (text: string, memo: string, done = false) => {
+      acts.remove();
+      state.textContent = text;
+      state.hidden = false;
+      el.dataset.state = done ? 'done' : 'closed';
+      if (mine === turn && talk[at]?.who === 'ai') talk[at] = { who: 'ai', text: `${talk[at].text}\n\n[${TITLE[s.action]} at ${s.shopName}: ${memo}]` };
+    };
+    apply.addEventListener('click', async () => {
+      apply.disabled = skip.disabled = true;
+      apply.textContent = 'Saving…';
+      try {
+        await cloud.actStaff(s.shop, (b: Board, now: number) => {
+          if (b[s.action] !== s.from) throw new Stale(); // someone changed it since the card was made
+          return setOptions(b, s.action === 'note' ? { note: s.to } : s.action === 'avg' ? { avg: s.to } : s.action === 'mode' ? { mode: s.to as LiveMode } : { online: s.to }, now);
+        });
+        end('Saved. Customers and the shop TV now see it.', `the person tapped Apply and it is now ${shown(s, s.to)}`, true);
+      } catch (e) {
+        if (e instanceof Stale) end('Not saved: this setting was changed by someone else after the card was made. Ask again to see it as it is now.', 'not saved, because the setting had been changed since');
+        else { apply.disabled = skip.disabled = false; apply.textContent = 'Apply'; state.textContent = cloud.denied(e) ? 'Not saved: your login is not allowed to change this.' : 'Not saved. Check the internet connection and tap Apply again.'; state.hidden = false; }
+      }
+    });
+    skip.addEventListener('click', () => end('Not changed.', 'the person chose not to change it'));
+    acts.append(apply, skip);
+    el.append(head, where, row('Now', shown(s, s.from)), row('New', shown(s, s.to), 'ai__cardNew'), note, acts, state);
+    return el;
+  }
 
   const ask = async (q: string) => {
     if (busy || !q.trim()) return;
@@ -97,7 +160,7 @@ import Base from '../../layouts/Base.astro';
       copy.className = 'u-btn u-btn--sm';
       copy.textContent = 'Copy';
       copy.addEventListener('click', () => navigator.clipboard.writeText(r.text.replace(/\*\*(.+?)\*\*/g, '$1')).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Could not copy'; }));
-      answer.replaceChildren(text, copy);
+      answer.replaceChildren(text, copy, ...(r.suggestions ?? []).slice(0, 4).map((s) => card(s, talk.length - 1)));
       asked.scrollIntoView({ block: 'start' });
       $('[data-used]').textContent = `${r.used} of ${r.cap} questions used this month`;
       fresh.hidden = false;

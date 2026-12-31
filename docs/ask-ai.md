@@ -42,6 +42,15 @@ manager of its profile, and the super admin connects it from the Reviews screen.
 
 Changing the client secret ends every shop's connection (it also locks the stored keys): each shop connects again.
 
+## What it can prepare (and never does itself)
+
+For four queue settings it can prepare a change: the short message customers see, minutes per cut, how busy the
+shop looks, and stopping or reopening online joining. The server checks the shop and the value and saves nothing
+(`suggesters` in `functions/ask.js`). The page shows a card with the value now and the new value; Apply saves it in
+the browser with `actStaff` and `setOptions`, under the person's own login, so the database rules decide. A card made
+before someone else changed the setting is refused. It cannot call, move or remove anyone in the queue, or touch
+sales, percentages, loyalty cards, prices or logins.
+
 ## What is stored
 
 | Where | What | Who can read it |
