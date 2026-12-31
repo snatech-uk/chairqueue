@@ -1,31 +1,51 @@
 {
   "project_info": {
-    "project_number": "417065897522",
-    "project_id": "hampton-barbers",
-    "storage_bucket": "hampton-barbers.appspot.com"
+    "project_number": "777729163182",
+    "project_id": "chairqueue",
+    "storage_bucket": "chairqueue.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:417065897522:android:0000000000000000000000",
+        "mobilesdk_app_id": "1:777729163182:android:3daf342ca8e751fd03923f",
         "android_client_info": {
           "package_name": "com.chairqueue.app"
         }
       },
       "oauth_client": [
         {
-          "client_id": "417065897522-placeholder.apps.googleusercontent.com",
+          "client_id": "777729163182-41259af96f9u02boat0si6ha7sb9rv64.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.chairqueue.app",
+            "certificate_hash": "2c0566435ef6d0ac3b52bb68123af880df159589"
+          }
+        },
+        {
+          "client_id": "777729163182-fh9kaotuur0arq7kfjtgdil9vg4fdcju.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaPlaceholder000000000000000000000000"
+          "current_key": "AIzaSyDDitX58aSdB8KqB8JfiXISr3ECutvn6qA"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "777729163182-fh9kaotuur0arq7kfjtgdil9vg4fdcju.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "777729163182-774mclk3jrglg3gg2cf6k436hp8m86u2.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.chairqueue.app"
+              }
+            }
+          ]
         }
       }
     }
