@@ -17,6 +17,11 @@ service cloud.firestore {
     function isAccount() {
       return request.auth != null && request.auth.token.firebase.sign_in_provider in ['password', 'google.com', 'apple.com'];
     }
+    // ...whose email is known to be theirs. Google and Apple check it; an email login confirms it
+    // with the link we send. Without this, made-up addresses could fill a queue.
+    function isProven() {
+      return isAccount() && (request.auth.token.firebase.sign_in_provider != 'password' || request.auth.token.get('email_verified', false) == true);
+    }
     // The super admin.
     function isOwner() {
       return isAccount() && exists(ownerPath()) && get(ownerPath()).data.uid == request.auth.uid;
@@ -133,14 +138,25 @@ service cloud.firestore {
       function expired() { return resource.data.seen < request.time.toMillis() - 63072000000; }
       allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
       allow list: if isOwner() && expired();
-      allow create, update: if isAccount() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['name', 'email', 'mobile', 'at', 'seen', 'biz'])
+      // A mobile number: 07… (11 digits) for the UK, or + and the country code for anywhere else.
+      function realMobile() {
+        return request.resource.data.mobile.matches('^(0|[+]44|0044)7([1-57-9][0-9]{8}|624[0-9]{6})$')
+          || request.resource.data.mobile.matches('^([+]|00)[1-9][0-9]{7,14}$');
+      }
+      function validDetails() {
+        return request.resource.data.keys().hasOnly(['name', 'email', 'mobile', 'at', 'seen', 'biz'])
         && request.resource.data.keys().hasAll(['name', 'email', 'mobile', 'at', 'seen'])
         && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 24
         && request.resource.data.email is string && request.resource.data.email == request.auth.token.email
         && request.resource.data.mobile is string && request.resource.data.mobile.matches('^[+]?[0-9]{9,15}$')
         && request.resource.data.at is int && request.resource.data.seen is int
         && request.resource.data.get('biz', []) is list && request.resource.data.get('biz', []).size() <= 200;
+      }
+      // A new customer has a confirmed email and a real mobile number. One who joined before these
+      // checks keeps what they have until they change it.
+      allow create: if isProven() && request.auth.uid == uid && validDetails() && realMobile();
+      allow update: if isAccount() && request.auth.uid == uid && validDetails()
+        && (request.resource.data.mobile == resource.data.mobile || realMobile());
       allow delete: if request.auth != null && (request.auth.uid == uid || (isOwner() && expired()));
     }
 

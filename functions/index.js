@@ -7,7 +7,8 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions/v2';
 import { initializeApp } from 'firebase-admin/app';
-import { bizOf, CORS, isShopId, main, ownerDb, realAccount } from './databases.js';
+import { bizOf, CORS, isShopId, main, ownerDb, provenAccount, realAccount } from './databases.js';
+import { isBlankPhoto } from './photo.js';
 import { validChoice, promptFor, TURN_PROMPT } from './styles.js';
 
 initializeApp();
@@ -103,6 +104,9 @@ export const tryOn = onCall({
   if (!turn && !validChoice(choice)) throw stop('invalid-argument', 'style', 'Unknown haircut.');
   if (typeof image !== 'string' || !image.startsWith('data:image/jpeg;base64,') || image.length < 2000 || image.length > MAX_IMAGE_CHARS) throw stop('invalid-argument', 'photo', 'That photo cannot be used.');
   if (consent !== true) throw stop('failed-precondition', 'consent', 'Agree to how the photo is used first.');
+  // An email login proves its address first, or made-up accounts could each take free previews.
+  if (!provenAccount(request)) throw stop('failed-precondition', 'confirm', 'Confirm your email first.');
+  if (isBlankPhoto(image)) throw stop('invalid-argument', 'blank', 'That photo looks blank.');
 
   const [shopDoc, member, biz] = await Promise.all([main().doc(`shops/${shop}`).get(), main().doc(`customers/${uid}`).get(), bizOf(shop)]);
   if (!member.exists) throw stop('failed-precondition', 'details', 'Add your details first.');

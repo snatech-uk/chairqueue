@@ -23,7 +23,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       <section class="tr__hero">
         <p class="tr__kicker">{APP ? '3 free previews' : 'Premium feature · 3 free previews'}</p>
         <h1>See the cut <span>before the chair.</span></h1>
-        <p class="tr__lead">Take a selfie, pick a haircut, and see it on your own face in about 15 seconds.</p>
+        <p class="tr__lead">Use a photo of yourself, pick a haircut, and see it on your own face in about 15 seconds.</p>
         <p class="u-chip u-chip--ok u-chip--plain tr__left" data-left hidden></p>
       </section>
 
@@ -48,11 +48,16 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         <div data-si-root></div>
       </section>
 
+      <section class="u-panel" data-step="confirm" hidden>
+        <div class="u-h"><h2>One more step: confirm your email</h2></div>
+        <div data-confirm-root></div>
+      </section>
+
       <form class="u-panel u-join__form" data-step="details" data-details novalidate hidden>
         <div class="u-h" style="margin-bottom:0"><h2>Two details first</h2></div>
         <label class="u-field">Your first name <input class="u-input" name="name" maxlength="24" autocomplete="given-name" placeholder="e.g. Sam" /></label>
         <label class="u-field">Mobile number <input class="u-input" name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="e.g. 07700 900123" /></label>
-        <p class="u-hint">We keep your first name, email and mobile, and nothing else. <a class="u-link" href={`${base}/privacy/`}>Privacy notice</a></p>
+        <p class="u-hint">These three are all we ask you for. The number of previews you have used, and anything else we keep, is in the <a class="u-link" href={`${base}/privacy/`}>Privacy notice</a></p>
         <p class="u-msg" data-details-msg role="alert" hidden></p>
         <button type="submit" class="u-btn u-btn--primary u-btn--lg">Save and continue</button>
       </form>
@@ -108,7 +113,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
           <div class="tr__chips" role="radiogroup" aria-labelledby="tr-beard">{BEARDS.map((o) => <button type="button" class="tr__chip" role="radio" aria-checked={o.id === 'keep' ? 'true' : 'false'} data-beard={o.id}>{o.name}</button>)}</div>
           <p class="u-hint">Your beard is never changed unless you choose a beard style here. A beard style only shapes a beard you already have.</p>
         </div>
-        <p class="u-msg" data-style-msg role="alert" hidden></p>
+        <p class="u-msg tr__wrong" data-style-msg role="alert" tabindex="-1" hidden></p>
         <div class="tr__dock"><p class="tr__summary" data-summary hidden></p><button type="button" class="u-btn u-btn--primary u-btn--lg u-btn--block" data-go disabled>Pick a haircut</button></div>
         </div>
       </section>
@@ -154,7 +159,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 <script>
   import { CONNECTED } from '../../lib/store';
   import { fetchBoards } from '../../lib/boards';
-  import { signInHtml, wireSignIn } from '../../lib/signin';
+  import { askToConfirm, signInHtml, stopConfirm, wireSignIn } from '../../lib/signin';
+  import { tellForm } from '../../lib/form';
   import { shopInfo, loadShops } from '../../lib/shops';
   import { APP, giveFile } from '../../lib/app';
   import { choiceName, photoToJpeg, rememberWant, agreed, agree, FREE_PREVIEWS, type Choice } from '../../lib/tryon';
@@ -167,7 +173,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   const tell = (sel: string, t: string) => { const m = $(sel); m.textContent = t; m.hidden = !t; };
 
   let api: Api | null = null;
-  let acct: { uid: string; email: string } | null | undefined;        // undefined = not known yet
+  let acct: { uid: string; email: string; confirm: boolean } | null | undefined;        // undefined = not known yet
   let profile: { name: string; mobile: string } | null | undefined;
   let shopsLoaded = false;
   let used = 0;
@@ -188,6 +194,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     if (!shopsLoaded || acct === undefined) return 'wait';
     if (!on()) return 'off';
     if (!acct) return 'signin';
+    if (acct.confirm) return 'confirm'; // an email login proves its address first
     if (profile === undefined) return 'wait';
     if (!profile) return 'details';
     if (!agreed(acct.uid)) return 'consent';
@@ -202,6 +209,9 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     root.dataset.now = now; // the laptop layout differs per step: see the styles below
     root.querySelectorAll<HTMLElement>('[data-step]').forEach((el) => { el.hidden = el.dataset.step !== now; });
     status.hidden = now !== 'wait';
+    const confirmBox = $('[data-confirm-root]');
+    if (now === 'confirm') askToConfirm(confirmBox, { uid: acct!.uid, email: acct!.email, done: () => { if (acct) acct.confirm = false; stopConfirm(confirmBox); render(); if (profile) refreshUsed(); } });
+    else stopConfirm(confirmBox);
     const left3 = remaining();
     const showLeft = Boolean(acct && profile && on()) && now !== 'off';
     left.hidden = !showLeft;
@@ -243,7 +253,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     import('../../lib/cloud').then((mod) => {
       api = mod;
       mod.onAccount(async (a) => {
-        acct = a ? { uid: a.uid, email: a.email } : null;
+        acct = a ? { uid: a.uid, email: a.email, confirm: a.confirm } : null;
         profile = undefined;
         photo = ''; choice = none(); result = ''; turn = ''; used = 0; usedKnown = false; working = false;
         render();
@@ -257,11 +267,12 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
   $<HTMLFormElement>('[data-details]').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = new FormData(e.target as HTMLFormElement);
+    const el = e.target as HTMLFormElement, f = new FormData(el), detailsMsg = $('[data-details-msg]');
     const name = String(f.get('name') ?? '').trim().replace(/\s+/g, ' '), mobile = String(f.get('mobile') ?? '');
-    if (!name) return tell('[data-details-msg]', 'Please add your first name.');
-    if (!api!.validMobile(mobile)) return tell('[data-details-msg]', 'Please add a mobile number, with no letters.');
-    tell('[data-details-msg]', 'Saving…');
+    if (!name) return tellForm(detailsMsg, 'Please add your first name.', el.querySelector<HTMLInputElement>('input[name=name]'));
+    const problem = api!.mobileProblem(mobile);
+    if (problem) return tellForm(detailsMsg, problem, el.querySelector<HTMLInputElement>('input[name=mobile]'));
+    tellForm(detailsMsg, 'Saving…');
     try { const p = await api!.saveProfile({ name, mobile }, null); profile = { name: p.name, mobile: p.mobile }; tell('[data-details-msg]', ''); render(); refreshUsed(); }
     catch { tell('[data-details-msg]', 'Could not save. Check the connection and try again.'); }
   });
@@ -275,6 +286,12 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   });
 
   // ---- the photo ----
+  // A computer has no selfie camera to open: that button would only show its files, as "Choose a
+  // photo" does. So the selfie button is for phones and tablets.
+  if (!APP && !matchMedia('(pointer: coarse)').matches) {
+    $('[data-take]').remove();
+    $('[data-choose]').classList.add('u-btn--primary', 'is-only');
+  }
   const cam = $<HTMLInputElement>('[data-cam]'), pick = $<HTMLInputElement>('[data-pick]');
   const usePhoto = async (input: HTMLInputElement) => {
     const file = input.files?.[0];
@@ -282,7 +299,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     if (!file) return;
     tell('[data-photo-msg]', '');
     try { photo = await photoToJpeg(file); result = ''; render(); }
-    catch { tell('[data-photo-msg]', 'That file could not be opened as a photo. Try another one.'); }
+    catch (e) { tell('[data-photo-msg]', (e as Error).message === 'blank' ? WHY.blank : 'That file could not be opened as a photo. Try another one.'); }
   };
   cam.addEventListener('change', () => usePhoto(cam));
   pick.addEventListener('change', () => usePhoto(pick));
@@ -292,14 +309,17 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     member: 'You have used your 3 free previews. More previews are a paid feature, coming in the ChairQueue app.',
     shop: 'This shop has made all its pictures for this month. Please try again next month.',
     off: 'This shop has switched haircut try-on off.',
-    photo: 'That photo could not be used. Try a clear photo of your own face, looking at the camera.',
+    photo: 'That photo could not be used. Try a clear photo of your own face, looking at the camera. No preview was used.',
+    blank: 'That photo looks blank or too dark to see a face. Try a clear photo of your own face, looking at the camera. No preview was used.',
     details: 'Add your first name and mobile first.',
+    confirm: 'Confirm your email first: press the link we emailed you, then try again.',
     signin: 'Sign in first.',
     busy: 'The picture could not be made. Your preview was not used. Please try again.',
   };
   const make = async () => {
     if (working || !picked() || !photo) return;
     working = true;
+    let failed = false;
     tell('[data-style-msg]', '');
     $('[data-work-title]').textContent = `Making: ${choiceName(choice).toLowerCase()}…`;
     render();
@@ -316,11 +336,15 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     } catch (e) {
       const why = api!.tryOnReason(e);
       tell('[data-style-msg]', WHY[why] ?? WHY.busy);
+      failed = true;
       if (why === 'member' || why === 'shop') await refreshUsed();
     }
     working = false;
     render();
     if (result) window.scrollTo({ top: 0 });
+    // The haircut list is longer than a phone screen: bring what went wrong into view.
+    const wrong = $('[data-style-msg]');
+    if (failed && wrong.offsetParent) { wrong.focus({ preventScroll: true }); wrong.scrollIntoView({ block: 'center' }); }
   };
   const seeTurn = async () => {
     if (turning || turn || !result) return;
@@ -407,6 +431,9 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   .tr__busy span { color: var(--muted); font-size: .92rem; }
   .tr__btns { display: grid; gap: .6rem; grid-template-columns: 1fr 1fr; }
   .tr__btns--col { grid-template-columns: 1fr; }
+  .tr__btns .is-only { grid-column: 1 / -1; }
+  .tr__wrong { padding: .9rem 1.1rem; border-radius: 12px; border: 2px solid #d7263d; background: #fdecee; color: #8f1425; scroll-margin: 6rem; }
+  .tr__wrong:focus { outline: none; }
   .tr__mine { display: flex; align-items: center; gap: .9rem; }
   .tr__mine img { width: 4.2rem; height: 5.6rem; object-fit: cover; border-radius: 14px; flex: none; }
   .tr__grid { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr)); }

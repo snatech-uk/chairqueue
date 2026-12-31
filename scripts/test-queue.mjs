@@ -5,7 +5,7 @@
 import puppeteer from 'puppeteer-core';
 import { readFile, stat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { newAccount, url, addLogin, renameBarber } from './harness.mjs';
+import { newAccount, url, addLogin, renameBarber, confirmEmail } from './harness.mjs';
 
 const DIST = path.resolve(process.env.HB_DIST ?? 'dist-test'), ORIGIN = 'http://dist.test', BASE = (process.env.BASE_PATH ?? '').replace(/\/$/, '');
 const OUT = path.resolve(process.argv[2] ?? '.check');
@@ -61,6 +61,7 @@ const signUpIn = async (pg, email) => {
   await setValue(pg, '#join-dialog [data-si-form] input[name=email]', email);
   await setValue(pg, '#join-dialog [data-si-form] input[name=password]', 'test-pass-1');
   await submit(pg, '#join-dialog [data-si-form]');
+  await confirmEmail(pg, email, '#join-dialog');
   await pg.waitForSelector('#join-dialog [data-step="profile"]:not([hidden])', { timeout: 15000 });
 };
 // ...then give a first name and a mobile number.

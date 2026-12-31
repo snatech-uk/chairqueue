@@ -1,7 +1,7 @@
 // Three shops, three roles: the owner's panel, a shop admin who sees one shop only, shop
 // details the owner can change, and a busy shop pointing customers to a quieter branch.
 //   firebase emulators:exec --only auth,firestore --project hampton-barbers "node scripts/test-shops.mjs"
-import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, addLogin, PHONE, LAPTOP } from './harness.mjs';
+import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, confirmEmail, addLogin, PHONE, LAPTOP } from './harness.mjs';
 import { ADMIN, url } from './where.mjs';
 
 const shown = (pg, sel) => pg.$eval(sel, (e) => e.getBoundingClientRect().height > 0 && !e.closest('[hidden]')).catch(() => false);
@@ -123,6 +123,7 @@ try {
   await setValue(M, '#join-dialog [data-si-form] input[name=email]', 'member@test.local');
   await setValue(M, '#join-dialog [data-si-form] input[name=password]', 'test-pass-1');
   await submit(M, '#join-dialog [data-si-form]');
+  await confirmEmail(M, 'member@test.local', '#join-dialog');
   await M.waitForSelector('#join-dialog [data-step="profile"]:not([hidden])', { timeout: 15000 });
   await setValue(M, '[data-profile-form] input[name=name]', 'Mo');
   await setValue(M, '[data-profile-form] input[name=mobile]', '07700 900321');

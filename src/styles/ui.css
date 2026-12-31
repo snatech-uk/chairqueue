@@ -368,6 +368,9 @@ select.u-input { appearance: none; padding-right: 2.2rem; background-image: line
 .u-link { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .u-hint { font-size: .85rem; color: var(--muted); }
 .u-msg { font-size: .9rem; font-weight: 600; color: var(--wait); }
+/* The box that needs putting right: a red edge, with the message straight under it. */
+.ui .u-input[aria-invalid='true'], .ui .u-input[aria-invalid='true']:focus { border-color: #d7263d; box-shadow: 0 0 0 3px rgb(215 38 61 / .18); }
+.u-field + .u-msg { margin-top: -.45rem; color: #b81d31; }
 /* Anything marked hidden stays hidden, whatever layout its class gives it. */
 .ui [hidden] { display: none !important; }
 .u-banner { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .9rem 1.1rem; border-radius: 16px; background: rgb(var(--wait-c) / .1); border: 1px solid rgb(var(--wait-c) / .35); font-weight: 600; }
@@ -462,6 +465,9 @@ select.u-input { appearance: none; padding-right: 2.2rem; background-image: line
 .u-si__or::before, .u-si__or::after { content: ''; flex: 1; height: 1px; background: var(--line2); }
 .u-si__form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem; }
 .u-si__form .u-input, .u-si__form .u-btn { min-height: 3rem; font-size: 1rem; }
+.u-si__form .u-si__rule { align-self: center; margin: 0; }
+.u-confirm p { margin: 0; }
+.u-confirm p b { overflow-wrap: anywhere; }
 .u-si__links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; font-size: .88rem; }
 .u-si__links .u-link { color: var(--muted); min-height: 2rem; }
 .u-si__links .u-link:hover { color: var(--text); }

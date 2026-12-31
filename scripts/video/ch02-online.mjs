@@ -1,7 +1,7 @@
 // Chapter 2: a customer joins online, and the shop sees it happen.
 //   firebase emulators:exec --config firebase.alt-ports.json --only auth,firestore --project hampton-barbers \
 //     "HB_AUTH=9391 HB_FS=8391 node --import ./scripts/ports.mjs scripts/video/ch02-online.mjs"
-import { launch, open, sleep, waitText, errs } from '../harness.mjs';
+import { confirmEmail, launch, open, sleep, waitText, errs } from '../harness.mjs';
 import { PHONE, rec, timeline, composePart, composeChapter, closeDrawing, prepareVoices, press, typeIn, submitForm, scrollTo, point } from './kit.mjs';
 import { shops, openDesk } from './setup.mjs';
 
@@ -36,6 +36,7 @@ try {
       await typeIn(P, '#join-dialog [data-si-form] input[name=email]', 'sam@test.local');
       await typeIn(P, '#join-dialog [data-si-form] input[name=password]', 'test-pass-1', 40);
       await sleep(400); await point(P, '#join-dialog [data-si-form] button[type=submit]'); await submitForm(P, '#join-dialog [data-si-form]');
+      await confirmEmail(P, 'sam@test.local', '#join-dialog');
       await P.waitForSelector('#join-dialog [data-step="profile"]:not([hidden])', { timeout: 15000 });
     });
     await T.beat('Then a first name and a mobile number, so the shop can reach them. Nothing else: no date of birth, no address, and no card.',

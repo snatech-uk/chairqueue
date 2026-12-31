@@ -6,7 +6,7 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { url, launch, open, ok, report, txt, tap, setValue, submit, waitText, signIn, sleep, newAccount, readBoard, editBoard, countSales, res, PHONE, LAPTOP, TV } from './harness.mjs';
-import { renameBarber, saveSettings } from './harness.mjs';
+import { confirmEmail, renameBarber, saveSettings } from './harness.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.check');
 await mkdir(OUT, { recursive: true });
@@ -19,6 +19,7 @@ const signUpIn = async (pg, email) => {
   await setValue(pg, '#join-dialog [data-si-form] input[name=email]', email);
   await setValue(pg, '#join-dialog [data-si-form] input[name=password]', 'test-pass-1');
   await submit(pg, '#join-dialog [data-si-form]');
+  await confirmEmail(pg, email, '#join-dialog');
   await pg.waitForSelector('#join-dialog [data-step="profile"]:not([hidden])', { timeout: 15000 });
 };
 // ...then give a first name and a mobile number.
@@ -265,7 +266,7 @@ try {
   await submit(M, '[data-details]');
   ok(await waitText(M, '[data-msg]', /^Saved\. Your details are up to date\.$/), 'my account: a corrected mobile number is saved', await txt(M, '[data-msg]'));
   await tap(M, '[data-download]');
-  ok(await waitText(M, '[data-msg]', /downloaded as a file/), 'my account: "Download my details" prepares the file', await txt(M, '[data-msg]'));
+  ok(await waitText(M, '[data-tools-msg]', /details were downloaded/), 'my account: "Download my details" prepares the file', await txt(M, '[data-tools-msg]'));
   const before = (await tickets()).length;
   await tap(M, '[data-delete]');
   ok(await M.waitForSelector('[data-del-dialog][open]', { timeout: 10000 }).then(() => true, () => false), 'my account: "Delete my account" asks first');

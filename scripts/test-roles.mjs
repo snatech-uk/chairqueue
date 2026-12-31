@@ -6,7 +6,7 @@
 //   npm run build && npm run test:roles      (pictures of every screen go in .check/roles/)
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, readBoard, PHONE, LAPTOP } from './harness.mjs';
+import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, confirmEmail, readBoard, PHONE, LAPTOP } from './harness.mjs';
 import { seed as put, seedBusiness, seedPlatform, seedShop, seedStaff, seedSuper, shopIs, url } from './where.mjs';
 
 const OUT = path.resolve(process.argv[2] ?? '.check', 'roles');
@@ -97,6 +97,7 @@ try {
   await setValue(C, '#join-dialog [data-si-form] input[name=email]', 'sam@test.local');
   await setValue(C, '#join-dialog [data-si-form] input[name=password]', 'test-pass-1');
   await submit(C, '#join-dialog [data-si-form]');
+  await confirmEmail(C, 'sam@test.local', '#join-dialog');
   await C.waitForSelector('#join-dialog [data-step="profile"]:not([hidden])', { timeout: 15000 });
   await setValue(C, '[data-profile-form] input[name=name]', 'Sam');
   await setValue(C, '[data-profile-form] input[name=mobile]', '07700 900123');

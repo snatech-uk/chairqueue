@@ -3,7 +3,7 @@
 // screen says the step worked and what to do next, and saves a picture of it in .check/.
 //   firebase emulators:exec --only auth,firestore --project hampton-barbers "node scripts/test-account.mjs"
 import { mkdirSync } from 'node:fs';
-import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, PHONE } from './harness.mjs';
+import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, confirmEmail, PHONE } from './harness.mjs';
 import { seedStaff } from './where.mjs';
 
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
@@ -36,6 +36,11 @@ try {
   await setValue(A, '[data-si-form] input[name=email]', 'pat@test.local');
   await setValue(A, '[data-si-form] input[name=password]', 'customer-pass-1');
   await submit(A, '[data-si-form]');
+  ok(await appears(A, '[data-confirm-email]') && /emailed a link to pat@test\.local/.test(await txt(A, '[data-confirm-email]')) && !(await shown(A, '[data-details]')) && !(await shown(A, '[data-next]')) && !(await shown(A, '[data-hello]')), 'new customer: an email account first has to confirm its email, and nothing else can be done yet', await txt(A, '[data-confirm-email]'));
+  await tap(A, '[data-confirm="check"]');
+  ok(await waitText(A, '[data-confirm-msg]', /Not confirmed yet/), 'new customer: saying the link was pressed when it was not changes nothing', await txt(A, '[data-confirm-msg]'));
+  await shot(A, 'confirm-your-email');
+  await confirmEmail(A, 'pat@test.local');
   ok(await appears(A, '[data-hello]') && await waitText(A, '[data-hello-title]', /^You are signed in\. One more step$/), 'new customer: after creating the account, the page says "You are signed in. One more step"', await txt(A, '[data-hello-title]'));
   ok(/Signed in as pat@test\.local/.test(await txt(A, '[data-hello-sub]')) && /Add your first name and mobile below, then you can join a queue/.test(await txt(A, '[data-hello-sub]')), 'new customer: and says which account, and exactly what to do next', await txt(A, '[data-hello-sub]'));
   const steps1 = await A.$$eval('[data-steps] li', (ls) => ls.map((l) => `${l.textContent.replace(/\s+/g, ' ').trim()}:${l.className}`).join(' | '));

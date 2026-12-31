@@ -2,10 +2,11 @@
 // of login: super admin, shop owner (signed agreement), co-admin, front desk, barber, a custom
 // login that only sees takings, a customer with a loyalty card and a brand-new customer.
 // Every password is test-pass-1; emails are <who>@layout.test. Shared by test-layout and test-attack.
-import { ADMIN, P, seed as put, seedPlatform, seedStaff, url } from './where.mjs';
+import { ADMIN, P, proven, seed as put, seedPlatform, seedStaff, url } from './where.mjs';
 
 export async function seedBusy() {
-  const account = async (email) => (await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'test-pass-1', returnSecureToken: true }) })).json()).localId;
+  // Every email is confirmed already, as Google's are.
+  const account = async (email) => { const { localId } = await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'test-pass-1', returnSecureToken: true }) })).json(); await proven(localId, email); return localId; };
 
   // Start from empty emulators, so the test can run again and again.
   await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${P}/databases/(default)/documents`, { method: 'DELETE' });

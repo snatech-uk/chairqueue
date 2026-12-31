@@ -3,7 +3,7 @@
 import puppeteer from 'puppeteer-core';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { ADMIN, bizOf, P, seedPlatform, url } from './where.mjs';
+import { ADMIN, bizOf, P, pressEmailLink, proven, seedPlatform, url } from './where.mjs';
 
 // HB_ORIGIN serves the site from a real address instead (the turn-alert test needs one that
 // counts as secure, such as http://127.0.0.1:4599, for the service worker).
@@ -91,13 +91,20 @@ export async function joinAs(pg, name) {
 export { bizOf, P, url };
 // owner@test.local is the super admin: making it also makes the three test shops, each with its
 // owner's own database, as the real project has.
-export async function newAccount(email, password = 'test-pass-1') {
+// Its email is confirmed already, unless `confirmed` is false.
+export async function newAccount(email, password = 'test-pass-1', confirmed = true) {
   const r = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }),
   });
   const { localId } = await r.clone().json();
   if (email === 'owner@test.local' && localId) await seedPlatform(localId);
-  return r;
+  return localId && confirmed ? proven(localId, email, password) : r;
+}
+// After making an account on the page: "Confirm your email" shows, and the link in it is pressed.
+export async function confirmEmail(pg, email, where = '') {
+  await pg.waitForFunction((s) => { const el = document.querySelector(s); return el && el.getClientRects().length > 0; }, { timeout: 15000 }, `${where} [data-confirm-box]`);
+  if (!(await pressEmailLink(email))) throw new Error(`no email was sent to ${email}`);
+  await tap(pg, `${where} [data-confirm="check"]`);
 }
 const dec = (v) => 'integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? v.doubleValue : 'stringValue' in v ? v.stringValue : 'booleanValue' in v ? v.booleanValue
   : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields ?? {}).map(([k, x]) => [k, dec(x)])) : null;

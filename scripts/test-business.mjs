@@ -8,7 +8,7 @@
 //   aRoam        front desk at A with all branches
 //   bOwner       shop owner of business B (shop b-high)
 import * as Q from '../src/lib/board.ts';
-import { ADMIN as KEY, AUTH, P, enc, name as NAME, root, url, seed, seedBusiness, seedShop, seedStaff, seedSuper, shopIs } from './where.mjs';
+import { ADMIN as KEY, AUTH, P, enc, name as NAME, proven, root, url, seed, seedBusiness, seedShop, seedStaff, seedSuper, shopIs } from './where.mjs';
 
 const commitUrl = (path) => url(path).replace(/\/documents\/.*$/, '/documents:commit');
 const res = [];
@@ -18,7 +18,7 @@ const refused = (status, label) => ok(status === 401 || status === 403, label, `
 const call = async (method, url, body, token) => (await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined })).status;
 const signUp = async (email) => {
   const j = await (await fetch(`${AUTH}/accounts:signUp?key=fake`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'test-pass-1', returnSecureToken: true }) })).json();
-  return { token: j.idToken, uid: j.localId, email };
+  return { token: (await (await proven(j.localId, email)).json()).idToken, uid: j.localId, email }; // its email is confirmed
 };
 const ADMIN = { token: 'owner' }; // the emulator's administrator: seeds data past the rules
 const put = (who, path, data) => call('POST', commitUrl(path), { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields } }] }, who?.token);

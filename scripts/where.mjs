@@ -62,3 +62,20 @@ export async function seedPlatform(superUid, more = {}) {
     await seedShop(shop, bizOf(shop), { ...d, ...(more[shop] ?? {}) });
   }
 }
+// An account made with an email and password can do nothing as a customer until its email is
+// confirmed. This marks it so (as pressing the link in the email does) and signs in again, because
+// a sign-in says whether the email was confirmed when it was made.
+export async function proven(uid, email, password = 'test-pass-1') {
+  await fetch(`${AUTH}/projects/${P}/accounts:update`, { method: 'POST', headers: ADMIN, body: JSON.stringify({ localId: uid, emailVerified: true }) });
+  return fetch(`${AUTH}/accounts:signInWithPassword?key=fake`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }) });
+}
+// Presses the link in the newest "confirm your email" sent to this address.
+export async function pressEmailLink(email) {
+  for (let i = 0; i < 40; i++) {
+    const { oobCodes = [] } = await (await fetch(`${AUTH.replace(/\/identitytoolkit.*/, '')}/emulator/v1/projects/${P}/oobCodes`)).json();
+    const mail = oobCodes.filter((c) => c.requestType === 'VERIFY_EMAIL' && c.email === email).at(-1);
+    if (mail) return (await fetch(mail.oobLink, { redirect: 'manual' })).status < 400; // it then goes on to our page
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}

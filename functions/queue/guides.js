@@ -13,7 +13,7 @@ export const customerGroups = (base)=>[
             items: [
                 [
                     'How do I join the queue?',
-                    `Open the shop’s queue page (scan the code on the door or the poster, or find ${shop.name} on ChairQueue) and tap “Join the queue”. The first time, you make a free account with your email and give your first name and mobile number. You then get a ticket number.`
+                    `Open the shop’s queue page (scan the code on the door or the poster, or find ${shop.name} on ChairQueue) and tap “Join the queue”. The first time, you make a free account with Google or your email, and give your first name and mobile number. With an email, we send you a link to press first, to check it is yours. You then get a ticket number.`
                 ],
                 [
                     'When should I head over?',
@@ -60,7 +60,7 @@ export const customerGroups = (base)=>[
                 ],
                 [
                     'My details and my data',
-                    'We keep only your first name, mobile number and email. You can change them, download them, or delete your account at any time on My account.'
+                    'We ask only for your first name, mobile number and email. Using the queue adds a little more, such as today’s ticket and any loyalty visits; the Privacy notice lists all of it. You can change your details, download everything, or delete your account at any time on My account.'
                 ]
             ]
         },
@@ -88,6 +88,10 @@ export const customerGroups = (base)=>[
                 [
                     'Forgot your password',
                     'On the sign-in screen, tap “Forgot password” and we email you a link to choose a new one.'
+                ],
+                [
+                    'It says “Confirm your email”',
+                    'You made your account with an email and password, so we sent that address a link to check it is yours. Open the email, press the link, then come back: the page carries on by itself. Nothing there? Look in your junk folder, or tap “Send it again”. With Google there is nothing to confirm.'
                 ]
             ]
         }

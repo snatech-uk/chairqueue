@@ -17,6 +17,11 @@ service cloud.firestore {
     function isAccount() {
       return request.auth != null && request.auth.token.firebase.sign_in_provider in ['password', 'google.com', 'apple.com'];
     }
+    // ...whose email is known to be theirs. Google and Apple check it; an email login confirms it
+    // with the link we send. Without this, made-up addresses could fill a queue.
+    function isProven() {
+      return isAccount() && (request.auth.token.firebase.sign_in_provider != 'password' || request.auth.token.get('email_verified', false) == true);
+    }
     // A customer who has filled in their details (first name, email, mobile).
     function isCustomer() {
       return isAccount() && exists(/databases/$(database)/documents/customers/$(request.auth.uid));
@@ -153,7 +158,7 @@ service cloud.firestore {
           && after().updatedAt is int;
       }
       function joins() {
-        return isCustomer()
+        return isCustomer() && isProven()
           && before().online == true
           && onlineQueue(shop)
           && after().diff(before()).affectedKeys().hasOnly(['seq', 't', 'updatedAt'])
@@ -284,7 +289,7 @@ service cloud.firestore {
         allow get: if request.auth != null && (request.auth.uid == uid || worksAt(shop));
         // The owner and the shop's admin can list the shop's members (to see a customer's visits).
         allow list: if runsShop(shop);
-        allow create: if isCustomer() && request.auth.uid == uid && need() > 0
+        allow create: if isCustomer() && isProven() && request.auth.uid == uid && need() > 0
           && card().keys().hasOnly(['at', 'stamps', 'visits', 'free', 'last', 'lv'])
           && card().keys().hasAll(['at', 'stamps', 'visits', 'free', 'last', 'lv'])
           && card().at is int && card().last == card().at && card().lv == ''
@@ -553,13 +558,16 @@ service cloud.firestore {
       allow get: if request.auth != null && (request.auth.uid == uid || isOwner() || servedHere()
         || (isAccount() && exists(ownerPath()) && request.auth.uid in get(ownerPath()).data.get('admins', [])));
       allow list: if isOwner() && expired();
-      allow create, update: if isAccount() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['name', 'email', 'mobile', 'at', 'seen'])
+      function validDetails() {
+        return request.resource.data.keys().hasOnly(['name', 'email', 'mobile', 'at', 'seen'])
         && request.resource.data.keys().hasAll(['name', 'email', 'mobile', 'at', 'seen'])
         && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 24
         && request.resource.data.email is string && request.resource.data.email == request.auth.token.email
         && request.resource.data.mobile is string && request.resource.data.mobile.matches('^[+]?[0-9]{9,15}$')
         && request.resource.data.at is int && request.resource.data.seen is int;
+      }
+      allow create: if isProven() && request.auth.uid == uid && validDetails();
+      allow update: if isAccount() && request.auth.uid == uid && validDetails();
       allow delete: if request.auth != null && (request.auth.uid == uid || (isOwner() && expired()));
     }
 

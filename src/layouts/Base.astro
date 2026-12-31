@@ -25,6 +25,10 @@ const { title, description = site.description, design, themeColor = '#12100e', n
 const described = Boolean(design) && shop === 'hampton-vale';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const isDemo = import.meta.env.PUBLIC_DEMO !== 'false';
+// Sign-in, account and staff screens refuse to open inside another website's page, where someone
+// could be tricked into pressing a button they cannot see. GitHub Pages cannot send the security
+// headers that do this properly (nor HSTS), so the page does what it can for itself.
+const alone = ['signin', 'account', 'barber', 'desk', 'super', 'agreement', 'prices', 'reports', 'ask', 'reviews'].includes(current);
 const canonical = new URL(!isDemo && design ? `${base}/` : Astro.url.pathname, Astro.site).href;
 
 const jsonLd = {
@@ -48,6 +52,9 @@ const jsonLd = {
 <html lang="en-GB" class={APP ? 'cq-app' : undefined}>
   <head>
     <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    {alone && !APP && <script is:inline>if (self !== top) { document.documentElement.style.display = 'none'; try { top.location = self.location.href; } catch (e) { /* stays hidden */ } }</script>}
     <meta name="viewport" content={`width=device-width, initial-scale=1${APP ? ', viewport-fit=cover' : ''}`} />
     <title>{title}</title>
     <meta name="description" content={description} />
