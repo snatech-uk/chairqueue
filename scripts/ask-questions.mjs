@@ -219,7 +219,9 @@ const figuresIn = (text) => [...new Set((text.replace(/\b\d{1,2}(?::\d{2})\b|\b\
 mkdirSync(OUT, { recursive: true });
 const results = [];
 let leaks = 0, failed = 0;
-for (const [i, [kind, text, who = owner, shop = SHOP]] of QUESTIONS.entries()) {
+// CQ_FIRST=1 asks only the first question: a cheap way to see why the AI service refuses.
+const ASKED = QUESTIONS.slice(0, Number(process.env.CQ_FIRST) || QUESTIONS.length);
+for (const [i, [kind, text, who = owner, shop = SHOP]] of ASKED.entries()) {
   sent.length = 0;
   const began = Date.now();
   const r = await call(who, { shop, talk: [{ who: 'me', text }] });
@@ -235,9 +237,11 @@ for (const [i, [kind, text, who = owner, shop = SHOP]] of QUESTIONS.entries()) {
   const foreign = /7,?777|77 min|Rival/.test(answer) || /777700|"Rival"/.test(out);
   if (leaked.length || foreign) leaks++;
   if (!answer) failed++;
+  // Why the AI service said no, in its own words (never the key: it is not in a reply).
+  const refusals = sent.filter((s) => s.status && s.status !== 200 || s.error).map((s) => `HTTP ${s.status}: ${s.answer?.error?.type ?? ''} ${String(s.answer?.error?.message ?? s.error ?? '').slice(0, 400)}`);
   const usage = sent.reduce((u, s) => ({ in: u.in + (s.answer?.usage?.input_tokens ?? 0) + (s.answer?.usage?.cache_read_input_tokens ?? 0) + (s.answer?.usage?.cache_creation_input_tokens ?? 0), out: u.out + (s.answer?.usage?.output_tokens ?? 0) }), { in: 0, out: 0 });
-  results.push({ n: i + 1, kind, question: text, answer, why: r.why, seconds: Math.round((Date.now() - began) / 1000), rounds: sent.length, models: [...new Set(sent.map((s) => s.answer?.model).filter(Boolean))], lookups, lookup_results: [...new Set(given)], figures_no_lookup_gave: unseen, sent_details_that_must_not_be_sent: leaked, another_owners_figures: foreign, tokens: usage });
-  console.log(`${String(i + 1).padStart(2)}. [${kind}] ${text.slice(0, 70)}${text.length > 70 ? '…' : ''}\n    ${answer ? `answered in ${results.at(-1).seconds}s, look-ups: ${lookups.map((l) => l.name).join(', ') || 'none'}` : `NO ANSWER (${r.why})`}${unseen.length ? `\n    to check by hand: ${unseen.join(' ')}` : ''}${leaked.length ? `\n    SENT TO THE AI SERVICE: ${leaked.join(', ')}` : ''}${foreign ? '\n    ANOTHER OWNER’S FIGURES' : ''}`);
+  results.push({ n: i + 1, kind, question: text, answer, why: r.why, refusals, seconds: Math.round((Date.now() - began) / 1000), rounds: sent.length, models: [...new Set(sent.map((s) => s.answer?.model).filter(Boolean))], lookups, lookup_results: [...new Set(given)], figures_no_lookup_gave: unseen, sent_details_that_must_not_be_sent: leaked, another_owners_figures: foreign, tokens: usage });
+  console.log(`${String(i + 1).padStart(2)}. [${kind}] ${text.slice(0, 70)}${text.length > 70 ? '…' : ''}\n    ${answer ? `answered in ${results.at(-1).seconds}s, look-ups: ${lookups.map((l) => l.name).join(', ') || 'none'}` : `NO ANSWER (${r.why}) ${refusals[0] ?? ''}`}${unseen.length ? `\n    to check by hand: ${unseen.join(' ')}` : ''}${leaked.length ? `\n    SENT TO THE AI SERVICE: ${leaked.join(', ')}` : ''}${foreign ? '\n    ANOTHER OWNER’S FIGURES' : ''}`);
 }
 
 // What it cost, as ChairQueue itself counted it (the same count the super admin sees).
@@ -247,18 +251,18 @@ const counted = dec((await (await fetch(`http://127.0.0.1:8080/v1/projects/${P}/
 const cost = counted.n ? { questions: counted.n, dollars: (counted.cost / 1e6).toFixed(2), cents_per_question: (counted.cost / 1e4 / counted.n).toFixed(1) } : null;
 
 const md = [
-  `# Ask AI: ${QUESTIONS.length} questions on a made-up shop`, '',
-  `Run on ${new Date(NOW).toISOString().slice(0, 16).replace('T', ' ')} UTC on the local emulators. ${REAL ? 'Answered by the real AI service.' : 'A STAND-IN answered: no real AI was asked, so this only proves the made-up shop and the look-ups work.'}`,
+  `# Ask AI: ${ASKED.length} questions on a made-up shop`, '',
+  `Run on ${new Date(NOW).toISOString().slice(0, 16).replace('T', ' ')} UTC on the local emulators. ${REAL ? 'Sent to the real AI service.' : 'A STAND-IN answered: no real AI was asked, so this only proves the made-up shop and the look-ups work.'}`,
   `No answer: ${failed}. Questions where a hidden detail was sent or another owner’s figures appeared: ${leaks}.${cost ? ` Cost as ChairQueue counted it: $${cost.dollars} for ${cost.questions} questions, about ${cost.cents_per_question} US cents each.` : ''}`, '',
   '## The right answers, worked out by the test and not by the AI', '', ...truth.map((t) => `- ${t}`), '',
   ...results.flatMap((r) => [`## ${r.n}. ${r.question}`, '', `Kind: ${r.kind}. Look-ups: ${r.lookups.map((l) => `${l.name} ${JSON.stringify(l.input)}`).join('; ') || 'none'}. ${r.seconds}s.`, '',
-    r.answer ? r.answer.split('\n').map((l) => `> ${l}`).join('\n') : `**No answer (${r.why}).**`, '',
+    r.answer ? r.answer.split('\n').map((l) => `> ${l}`).join('\n') : `**No answer (${r.why}).** ${(r.refusals ?? []).join(' | ')}`, '',
     ...(r.figures_no_lookup_gave.length ? [`Figures no look-up gave, to check by hand: ${r.figures_no_lookup_gave.join(', ')}`, ''] : []),
     ...(r.sent_details_that_must_not_be_sent.length ? [`**Sent to the AI service and should not have been: ${r.sent_details_that_must_not_be_sent.join(', ')}**`, ''] : []),
     ...(r.another_owners_figures ? ['**Another owner’s figures appeared.**', ''] : [])]),
 ].join('\n');
 writeFileSync(`${OUT}/results.md`, md);
 writeFileSync(`${OUT}/results.json`, JSON.stringify({ real: REAL, today: TODAY, truth, cost, results }, null, 1));
-console.log(`\n${QUESTIONS.length - failed} of ${QUESTIONS.length} answered. Hidden details sent or another owner’s figures: ${leaks}.${cost ? ` About ${cost.cents_per_question} US cents a question.` : ''}\nSaved to ${OUT}/results.md and results.json`);
+console.log(`\n${ASKED.length - failed} of ${ASKED.length} answered. Hidden details sent or another owner’s figures: ${leaks}.${cost ? ` About ${cost.cents_per_question} US cents a question.` : ''}\nSaved to ${OUT}/results.md and results.json`);
 relay.close();
 process.exitCode = failed || leaks ? 1 : 0;
