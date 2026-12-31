@@ -204,13 +204,16 @@ try {
 
     {
       const mon = addDays(TODAY, -((new Date(`${TODAY}T12:00:00Z`).getUTCDay() + 6) % 7));
-      for (const [week, from, to] of [['this', mon, TODAY], ['last', addDays(mon, -7), addDays(mon, -1)]]) {
+      if (mon === TODAY) { const w0 = await look(a, 'a-north', 'weekly_summary', { week: 'this' }); ok(!w0.error && /no day of it is finished/.test(w0.raw), 'weekly: on a Monday, this week has no finished day yet', w0.raw); }
+      for (const [week, from, to] of [...(mon === TODAY ? [] : [['this', mon, addDays(TODAY, -1)]]), ['last', addDays(mon, -7), addDays(mon, -1)]]) {
         const w = await look(a, 'a-north', 'weekly_summary', { week }), same = await look(a, 'a-north', 'takings', { from, to });
-        ok(!w.error && w.data.week.from === from && w.data.week.to === to && w.data.week_before.from === addDays(from, -7) && w.data.this_week.cuts === same.data.total.cuts && w.data.this_week.takings === same.data.total.takings && /weak evidence/.test(w.raw) && !/Imran|07700|@/.test(w.raw), `weekly: ${week} week covers Monday to ${week === 'this' ? 'today' : 'Sunday'} and matches the takings look-up`, `${w.raw} ${same.raw}`);
+        ok(!w.error && w.data.week.from === from && w.data.week.to === to && w.data.week_before.from === addDays(from, -7) && w.data.this_week.cuts === same.data.total.cuts && w.data.this_week.takings === same.data.total.takings && /weak evidence/.test(w.raw) && !/Imran|07700|@/.test(w.raw), `weekly: ${week} week covers Monday to ${week === 'this' ? 'yesterday' : 'Sunday'} and matches the takings look-up`, `${w.raw} ${same.raw}`);
       }
       const w = await look(a, 'a-north', 'weekly_summary', {});
       ok(!w.error && w.data.week.to === addDays(mon, -1) && typeof w.data.change.takings === 'string', 'weekly: with nothing said it is the latest whole week, with the change worked out here', w.raw);
       ok((await look(a, 'a-north', 'weekly_summary', { shop: 'b-high' })).error, 'weekly: another owner’s shop is refused');
+      const quiet = await look(a, 'a-north', 'weekly_summary', { week: 'last' });
+      ok(quiet.data.this_week.cuts !== 0 || quiet.data.the_week_before.cuts !== 0 || (quiet.data.change.takings === 'no change' && quiet.data.change.haircuts === 'no change'), 'weekly: two equal weeks read as no change', quiet.raw);
     }
 
     t = await look(a, 'a-north', 'how_customers_joined', { from: D, to: D });
