@@ -35,7 +35,7 @@ jobs:
       - run: npm run app:build && npx cap sync android
       - name: Build
         working-directory: android
-        run: ./gradlew assembleDebug bundleRelease --console=plain
+        run: ./gradlew assembleDebug assembleDebugAndroidTest bundleRelease --console=plain
       - name: Let the emulator use the machine's own virtualisation
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -50,6 +50,17 @@ jobs:
           profile: pixel_7
           disable-animations: true
           script: bash scripts/app/android-look.sh
+      # Android 16 draws the card its own way (a Live Update). Only the card: a tour of the whole app on
+      # this version drops the emulator's connection on these machines.
+      - name: The lock screen card on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: bash scripts/app/android-card.sh android16
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-pictures, path: shots/ }

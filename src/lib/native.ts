@@ -20,8 +20,8 @@ type CQNative = {
   // checking; ChairQueue is never told where it is.
   watchArrival(o: { id: string; lat: number; lng: number; radius: number; title: string; body: string; url: string }): Promise<{ on: boolean }>;
   stopArrival(): Promise<void>;
-  // iPhone only: the queue place on the lock screen (a Live Activity).
-  live(o: LiveState & { shop: string; number: number }): Promise<{ on: boolean; token?: string }>;
+  // The queue place on the lock screen: a Live Activity on an iPhone, a card that stays up on Android.
+  live(o: LiveState & { shop: string; number: number; url: string }): Promise<{ on: boolean; token?: string }>;
   endLive(): Promise<void>;
   addPass(o: { data: string }): Promise<{ added: boolean }>;
   openSettings(): Promise<void>;
@@ -45,7 +45,8 @@ export async function buzz(kind: 'tap' | 'success' | 'warning' = 'tap') {
 }
 
 // ---------- where the phone is ----------
-// Asked only when the customer taps "I'm here" or "Nearest first". Used on the phone, never sent.
+// Asked only when the customer taps "I'm here", "Nearest first" or asks for their travel time. The
+// first two are worked out on the phone; travel time sends it rounded, for one answer (travel.ts).
 export async function whereAmI(ask = true): Promise<{ latitude: number; longitude: number; accuracy: number }> {
   const { Geolocation } = await import('@capacitor/geolocation');
   let p = await Geolocation.checkPermissions();
@@ -151,5 +152,5 @@ export async function nativeSignOut() {
 // The ticket is over, or this person signed out: nothing about it stays on the phone's lock screen.
 export async function endTicketExtras() {
   if (!isNative()) return;
-  await Promise.allSettled([forgetPush(), ...(isIos() ? [cq.endLive(), cq.stopArrival()] : [])]);
+  await Promise.allSettled([forgetPush(), cq.endLive(), ...(isIos() ? [cq.stopArrival()] : [])]);
 }

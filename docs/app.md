@@ -2,7 +2,7 @@
 
 One app for iPhone and Android, made with [Capacitor](https://capacitorjs.com). Its screens are the same
 Astro pages as the website, built into the app; only live data comes from the internet. The native parts
-(tab bar, scanner, staff lock, lock screen place, Wallet) are in `ios/` and `android/`.
+(tab bar, scanner, staff lock, lock screen card, Wallet) are in `ios/` and `android/`.
 
 - App id: `com.chairqueue.app`. It can never change once the app has been published.
 - iPhone: iOS 16 or later (16.2 for the lock screen place). Android: 8 or later.
@@ -15,6 +15,7 @@ Astro pages as the website, built into the app; only live data comes from the in
 | `npm run app:sync` | Builds, then copies the screens into both native projects |
 | `npm run app:check` | Lists everything still missing before the stores |
 | `npm run test:app` | Clicks through the app's screens against the emulators |
+| `npm run test:travel` | Checks travel times, "time to set off" and the Android lock screen card |
 | `npm run test:app-alerts` | Checks what the server sends to phones |
 
 Pull requests build both apps and open them on simulators (`.github/workflows/app.yml`). The pictures are
@@ -38,6 +39,15 @@ The app needs this version of the rules, functions and website to be live:
     npm run deploy:functions
     node scripts/project/rules.mjs --account <google account> --write
     npm run deploy
+
+Travel times need Google's Routes API switched on, once:
+
+    gcloud services enable routes.googleapis.com --project chairqueue
+
+There is no key: the functions use their own Google account. `functions/travel.js` stops asking at 4,500
+journeys a month, inside Google's free allowance, and works the time out from the distance after that (or
+whenever Google does not answer). For the store privacy forms: a rounded location is sent only when the
+customer asks for the travel time, used for that answer and not stored.
 
 Set each shop's map position in Super admin, or "I'm here" and nearest shops will not know where it is.
 

@@ -9,11 +9,17 @@
 // If the wait grows a lot after an alert (a barber goes on break, say), they are told the new
 // wait and the 20 and 10 minute alerts can come again. Someone still on their way who is past
 // the time they gave is reminded once when their place lapses.
+// A customer on their way who has asked for their travel time is also told, once, when to set off
+// ('go'): early enough to arrive a few minutes before their turn, or by the time their place is
+// held for if that is sooner. Each message carries the distance and the time by car and on foot, and
+// a phone without the lock screen card gets one with all of that as soon as they ask ('trip').
+// Only the distance and the minutes are known here, never where the customer is.
 // The stage names 'm20' and 'm10' are kept from when the times were fixed: 'm20' is now "the
 // first alert, at the customer's own time" and 'm10' is "the 10-minute reminder".
 import { clockText, ord, placeOf, GRACE_MIN, type Board } from './board.ts';
+import { byText, milesText, tripText, type By } from './travel.ts';
 
-export type Stage = 'm20' | 'm10' | 'next' | 'called' | 'later' | 'late' | 'stopped';
+export type Stage = 'm20' | 'm10' | 'next' | 'called' | 'later' | 'late' | 'stopped' | 'trip' | 'go';
 export type Alert = { stage: Stage; title: string; body: string };
 export type Plan = { send: Alert | null; sent: Stage[] };
 
@@ -28,12 +34,35 @@ export const cleanLead = (x: unknown): number => { const n = Math.round(Number(x
 const secondAt = (lead: number) => (lead > 15 ? 10 : 0);
 // How much longer than an alert promised the wait must become before the customer is told.
 const GREW_MIN = 15;
-const STAGES: Stage[] = [...STEPS, 'later', 'late', 'stopped'];
+const STAGES: Stage[] = [...STEPS, 'later', 'late', 'stopped', 'trip', 'go'];
 
 export const cleanSent = (raw: unknown): Stage[] => (Array.isArray(raw) ? raw.filter((s): s is Stage => STAGES.includes(s as Stage)) : []);
 const about = (mins: number) => (mins < 10 ? Math.max(1, Math.round(mins)) : Math.round(mins / 5) * 5);
 
-export function planAlert(b: Board, id: string, now: number, sentRaw: unknown, shopName: string, leadRaw?: unknown): Plan {
+// The customer's journey: how they are travelling and the minutes that takes, then the minutes by
+// car and on foot and the distance in metres. Null when they have not asked for it.
+export type Trip = { mins: number; by: By; car: number; foot: number; far: number };
+export function tripOf(x: { by?: unknown; car?: unknown; foot?: unknown; far?: unknown }): Trip | null {
+  const int = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.round(v) : 0);
+  const car = int(x.car), foot = int(x.foot), far = int(x.far), mins = x.by === 'car' ? car : x.by === 'walk' ? foot : 0;
+  return mins && mins <= LEAD_MAX && car && foot && far ? { mins, by: x.by as By, car, foot, far } : null;
+}
+export const tripLine = (t: Trip) => `${milesText(t.far)} · ${tripText(t.car)} ${byText('car')} · ${tripText(t.foot)} ${byText('walk')}`;
+// How many minutes before the turn to arrive.
+export const EARLY_MIN = 5;
+// When someone on their way should be at the shop, and when to set off for that (ms).
+export function setOff(b: Board, id: string, now: number, trip: Trip | null): { by: number; leave: number } | null {
+  const k = b.t[id];
+  if (!trip || k?.s !== 'way') return null;
+  const place = placeOf(b, id, now);
+  if (!place) return null;
+  const due = k.at + k.eta * MIN;
+  const by = place.mins >= 0 ? Math.min(place.at - EARLY_MIN * MIN, due) : due;
+  return { by, leave: by - trip.mins * MIN };
+}
+const journey = (t: Trip) => `${milesText(t.far)} away: ${tripText(t.car)} by car or ${tripText(t.foot)} on foot`;
+
+export function planAlert(b: Board, id: string, now: number, sentRaw: unknown, shopName: string, leadRaw?: unknown, trip: Trip | null = null, hasCard = false): Plan {
   const sent = cleanSent(sentRaw);
   const lead = cleanLead(leadRaw), second = secondAt(lead);
   const LIMIT: Partial<Record<Stage, number>> = { m20: lead, m10: second || lead };
@@ -75,6 +104,24 @@ export function planAlert(b: Board, id: string, now: number, sentRaw: unknown, s
     };
   }
 
+  // Time to set off. The alerts this one overtakes count as told, so they do not follow on its heels.
+  const off = setOff(b, id, now, trip);
+  if (trip && off && now >= off.leave && !back.includes('go')) {
+    const passed = STEPS.filter((s) => { const l = LIMIT[s]; return l !== undefined && mins >= 0 && mins <= l; });
+    return {
+      send: { stage: 'go', title: `Time to set off for ${shop}`, body: `Number ${k.n}: you’re ${journey(trip)}. ${mins < 0 ? 'Your place is held' : `About ${about(mins)} minutes to your turn, around ${clockText(at)}. Your place is held`} until ${clockText(due + GRACE_MIN * MIN)}. Tap “I’m here” when you arrive.` },
+      sent: [...new Set<Stage>([...back, ...passed, 'go'])],
+    };
+  }
+
+  // They have just asked how long it takes: the answer, on the phone, where the card does not show it.
+  if (trip && off && !hasCard && !back.includes('trip') && !back.includes('go')) {
+    return {
+      send: { stage: 'trip', title: `Set off at about ${clockText(off.leave)} for ${shop}`, body: `Number ${k.n}: you’re ${journey(trip)}.${mins < 0 ? '' : ` About ${about(mins)} minutes to your turn, around ${clockText(at)}.`} We’ll tell you when it’s time to go.` },
+      sent: [...back, 'trip'],
+    };
+  }
+
   const stage: Stage | null = ahead === 0 && !onWay && mins >= 0 && mins <= 5 ? 'next' : second && mins >= 0 && mins <= second ? 'm10' : mins >= 0 && mins <= lead ? 'm20' : null;
   const lastTop = Math.max(-1, ...back.map((s) => STEPS.indexOf(s)));
 
@@ -83,15 +130,16 @@ export function planAlert(b: Board, id: string, now: number, sentRaw: unknown, s
   if (promised !== undefined && mins > promised + GREW_MIN && (stage === null || STEPS.indexOf(stage) < lastTop)) {
     return {
       send: { stage: 'later', title: `Your wait at ${shop} has changed`, body: `Number ${k.n}: it’s now about ${about(mins)} minutes, around ${clockText(at)}. We’ll tell you again when it’s nearer.` },
-      sent: back.filter((s) => s === 'late' || s === 'stopped'),
+      sent: back.filter((s) => s === 'late' || s === 'stopped' || s === 'trip' || (s === 'go' && !(off && off.leave > now + EARLY_MIN * MIN))),
     };
   }
   if (!stage || STEPS.indexOf(stage) <= lastTop) return { send: null, sent: back };
 
   const line = ahead === 0 ? 'You’re first in line' : `You’re ${ord(ahead + 1)} in line`;
+  const head = trip && off ? (back.includes('go') ? 'Tap “I’m here” when you arrive.' : `Set off at about ${clockText(off.leave)}. You’re ${journey(trip)}.`) : '';
   const text: Record<'m20' | 'm10' | 'next', Alert> = {
-    m20: { stage: 'm20', title: mins <= 3 ? `Nearly your turn at ${shop}` : `About ${about(mins)} minutes to go at ${shop}`, body: `Number ${k.n}: ${line}. ${onWay ? (mins <= 15 ? 'Time to head to the shop, and tap “I’m here” when you arrive.' : 'Start making your way soon.') : second ? 'We’ll tell you again when it’s nearer.' : 'Please stay close.'}` },
-    m10: { stage: 'm10', title: mins <= 3 ? `Nearly your turn at ${shop}` : `About ${about(mins)} minutes to go at ${shop}`, body: `Number ${k.n}: ${line}. ${onWay ? 'Time to head to the shop, and tap “I’m here” when you arrive.' : 'Please stay close.'}` },
+    m20: { stage: 'm20', title: mins <= 3 ? `Nearly your turn at ${shop}` : `About ${about(mins)} minutes to go at ${shop}`, body: `Number ${k.n}: ${line}. ${head || (onWay ? (mins <= 15 ? 'Time to head to the shop, and tap “I’m here” when you arrive.' : 'Start making your way soon.') : second ? 'We’ll tell you again when it’s nearer.' : 'Please stay close.')}` },
+    m10: { stage: 'm10', title: mins <= 3 ? `Nearly your turn at ${shop}` : `About ${about(mins)} minutes to go at ${shop}`, body: `Number ${k.n}: ${line}. ${head || (onWay ? 'Time to head to the shop, and tap “I’m here” when you arrive.' : 'Please stay close.')}` },
     next: { stage: 'next', title: `You’re next at ${shop}`, body: `Number ${k.n}: a barber will call you in a moment.` },
   };
   // Reaching a later alert counts the earlier ones as told, so they never arrive out of order.
@@ -99,26 +147,38 @@ export function planAlert(b: Board, id: string, now: number, sentRaw: unknown, s
   return { send: text[stage], sent: [...new Set<Stage>([...back, ...told])] };
 }
 
-// ---------- the queue place on an iPhone's lock screen (a Live Activity) ----------
+// ---------- the queue place on the phone's lock screen (iPhone Live Activity, Android ongoing card) ----------
 // What it shows: the big line, the line under it, how many are ahead, the expected time (ms, 0
-// when there is none) and the stage, which picks its colour. The app draws the first one; the
-// server sends the changes. ios/App/Shared/QueuePlace.swift holds the same fields.
-export type LiveState = { headline: string; detail: string; ahead: number; turnAt: number; stage: 'waiting' | 'next' | 'turn' };
-export function liveState(b: Board, id: string, now: number): LiveState | null {
+// when there is none), when to set off (ms, 0 when not known or no longer needed), how many of the
+// three parts of the bar are reached (in the queue, setting off, in the shop), the distance with the
+// time by car and on foot ('' when not asked for) and the stage, which picks its colour. The app draws the first one; the server sends the changes.
+// ios/App/Shared/QueuePlace.swift and android's LiveCard.java hold the same fields.
+export type LiveState = { headline: string; detail: string; ahead: number; turnAt: number; leaveAt: number; step: number; trip: string; stage: 'waiting' | 'go' | 'next' | 'turn' };
+export function liveState(b: Board, id: string, now: number, trip: Trip | null = null): LiveState | null {
   const k = b.t[id];
   if (!k) return null;
   if (k.s === 'chair') {
     const s = b.staff[k.b ?? ''];
-    return { headline: 'It’s your turn', detail: s ? `Chair ${s.chair}${s.name ? ` with ${s.name}` : ''}` : 'Come and take a seat', ahead: 0, turnAt: 0, stage: 'turn' };
+    return { headline: 'It’s your turn', detail: s ? `Chair ${s.chair}${s.name ? ` with ${s.name}` : ''}` : 'Come and take a seat', ahead: 0, turnAt: 0, leaveAt: 0, step: 3, trip: '', stage: 'turn' };
   }
   const p = placeOf(b, id, now);
   if (!p) return null;
   const here = k.s === 'here';
+  const off = setOff(b, id, now, trip);
+  const go = Boolean(off && now >= off.leave);
+  const line = p.ahead === 0 ? (here ? 'You’re next' : 'First in line') : `${ord(p.ahead + 1)} in line`;
+  const leaveAt = off && !go ? Math.floor(off.leave / MIN) * MIN : 0;
   return {
-    headline: p.ahead === 0 ? (here ? 'You’re next' : 'First in line') : `${ord(p.ahead + 1)} in line`,
-    detail: !b.online ? 'Queue stopped, your place is safe' : here ? 'Checked in' : 'Tap “I’m here” when you arrive',
-    ahead: p.ahead, turnAt: p.mins >= 0 ? Math.round(p.at / MIN) * MIN : 0, stage: p.ahead === 0 && here ? 'next' : 'waiting',
+    headline: go ? 'Time to set off' : line,
+    detail: !b.online ? 'Queue stopped, your place is safe' : here ? 'Checked in' : go ? line : leaveAt ? `Set off at about ${clockText(leaveAt)}` : 'Tap “I’m here” when you arrive',
+    ahead: p.ahead, turnAt: p.mins >= 0 ? Math.round(p.at / MIN) * MIN : 0, leaveAt, step: here ? 3 : go ? 2 : 1, trip: trip && !here ? tripLine(trip) : '', stage: p.ahead === 0 && here ? 'next' : go ? 'go' : 'waiting',
   };
 }
-// Whether a change is worth sending: the place or stage moved, or the time by 3 minutes or more.
-export const liveMoved = (was: LiveState | null, is: LiveState): boolean => !was || was.headline !== is.headline || was.detail !== is.detail || was.stage !== is.stage || Math.abs(was.turnAt - is.turnAt) >= 3 * MIN;
+// Whether a change is worth sending: the place or stage moved, or a time by 3 minutes or more.
+// While the card shows when to set off, its words hold that time, so they are compared by the time.
+export const liveMoved = (was: LiveState | null, is: LiveState): boolean => {
+  if (!was || was.headline !== is.headline || was.stage !== is.stage || was.step !== is.step) return true;
+  if (Math.abs(was.turnAt - is.turnAt) >= 3 * MIN || Math.abs((was.leaveAt || 0) - is.leaveAt) >= 3 * MIN) return true;
+  const words = (s: LiveState) => `${s.leaveAt && s.detail.startsWith('Set off ') ? '' : s.detail}|${s.trip ?? ''}`;
+  return words(was) !== words(is);
+};

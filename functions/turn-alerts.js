@@ -2,7 +2,7 @@
 // phone is locked. A customer turns them on from their ticket; the phone's browser gives us an
 // address for it (stored in /boards/{shop}/alerts/{their account}), and these functions send
 // the messages: about N minutes to go (N is the customer's own choice, 20 if none), about 10 minutes to go, "you're next", "it's your
-// turn", a much longer wait, and a reminder before an online place lapses. Which message is due
+// turn", time to set off (when they asked for their travel time), a much longer wait, and a reminder before an online place lapses. Which message is due
 // is worked out by functions/queue/alerts.js, the same code the website uses (src/lib/alerts.ts).
 //
 // The address is deleted as soon as the ticket is over, and never kept past the day.
@@ -17,7 +17,7 @@ import webpush from 'web-push';
 import { allBiz, bizOf, CORS, isShopId, ownerDb, realAccount } from './databases.js';
 import { walletMoved, WALLET_SECRETS } from './wallet.js';
 import { cleanBoard, londonDay } from './queue/board.js';
-import { planAlert, liveState, liveMoved } from './queue/alerts.js';
+import { planAlert, liveState, liveMoved, tripOf } from './queue/alerts.js';
 
 const VAPID_PRIVATE = defineSecret('VAPID_PRIVATE');
 // The public half of the key pair; the website has the same one (src/lib/push.ts).
@@ -45,7 +45,7 @@ async function toApp(message) {
 }
 // The app was removed, or its address has expired.
 const goneFromPhone = (e) => /registration-token-not-registered|invalid-registration-token|invalid-argument/.test(String(e.code ?? ''));
-const forgetPhone = (ref, a) => (a.endpoint ? ref.update({ fcm: FieldValue.delete(), live: FieldValue.delete() }) : ref.delete());
+const forgetPhone = (ref, a) => (a.endpoint ? ref.update({ fcm: FieldValue.delete(), live: FieldValue.delete(), card: FieldValue.delete() }) : ref.delete());
 async function sendApp(ref, a, alert) {
   try {
     await toApp({
@@ -63,9 +63,17 @@ async function sendApp(ref, a, alert) {
     else logger.warn('app alert not sent', { stage: alert.stage, code: String(e.code ?? e.message ?? e).slice(0, 120) });
   }
 }
-// The queue place on an iPhone's lock screen: `state` is what it shows now, or null to end it.
+// The queue place on the lock screen: `state` is what it shows now, or null to end it. An iPhone has
+// an address for it (`live`); on Android the app itself draws the card (`card`) from a message
+// that holds only data (LiveMessages.java).
 async function sendLive(a, state) {
   const now = Math.floor(Date.now() / 1000);
+  if (!a.live) {
+    // Always high: a phone lying locked at home holds back anything less, and every one of these is seen.
+    try { await toApp({ token: a.fcm, data: { card: state ? JSON.stringify(state) : 'end', shop: String(a.name ?? '').slice(0, 60), url: pagePath(a.page) }, android: { priority: 'high', ttl: 900_000, collapseKey: 'cq-card' } }); }
+    catch (e) { logger.warn('phone card not updated', { code: String(e.code ?? e.message ?? e).slice(0, 120) }); }
+    return;
+  }
   try {
     await toApp({
       token: a.fcm,
@@ -116,7 +124,7 @@ async function alertShop(biz, shop) {
   for (const d of alerts.docs) {
     // The ticket is over (finished, left, lapsed) or is from another day: delete the address.
     if (!board || board.day !== today || d.get('day') !== today || !board.t[d.id]) {
-      if (d.get('live')) await sendLive(d.data(), null);
+      if (d.get('fcm') && (d.get('live') || d.get('card'))) await sendLive(d.data(), null);
       await d.ref.delete();
       continue;
     }
@@ -125,8 +133,9 @@ async function alertShop(biz, shop) {
       const cur = await tx.get(d.ref);
       if (!cur.exists) return null;
       const a = cur.data();
-      const plan = planAlert(board, d.id, now, a.sent, typeof a.name === 'string' ? a.name.slice(0, 60) : '', a.lead);
-      const place = a.live && a.fcm ? liveState(board, d.id, now) : null;
+      const trip = tripOf(a);
+      const plan = planAlert(board, d.id, now, a.sent, typeof a.name === 'string' ? a.name.slice(0, 60) : '', a.lead, trip, Boolean(a.fcm && (a.live || a.card)));
+      const place = (a.live || a.card) && a.fcm ? liveState(board, d.id, now, trip) : null;
       const live = place && liveMoved(wasLive(a.ls), place) ? place : null;
       const patch = {};
       if (JSON.stringify(plan.sent) !== JSON.stringify(a.sent ?? [])) patch.sent = plan.sent;

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="false"
@@ -54,6 +54,15 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
 
+        <!-- Our own receiver for messages, in place of the messaging plugin's: it also keeps the queue
+             place on the lock screen up to date, and passes everything else on to the plugin. -->
+        <service android:name="io.capawesome.capacitorjs.plugins.firebase.messaging.MessagingService" tools:node="remove" />
+        <service android:name=".LiveMessages" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- Turn alerts. Nothing is sent to Firebase until the customer turns them on. -->
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_alert" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/brand_red" />
@@ -66,6 +75,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16: the queue place can sit at the top of the lock screen (a Live Update). -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Only while the app is open: there is no background location. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
