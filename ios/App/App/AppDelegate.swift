@@ -6,7 +6,10 @@ import FirebaseMessagingPlugin
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-card-pictures") { drawCards() }
+        if ProcessInfo.processInfo.arguments.contains("-card-pictures") {
+            // Once the first screen is up, so the pictures never hold up the app opening.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { self.drawCards() }
+        }
         #endif
         return true
     }
