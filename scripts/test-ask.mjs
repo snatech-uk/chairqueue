@@ -202,6 +202,17 @@ try {
     ok(!t.error && t.data.member_discounts_given === 0 && !('taken_off_takings_about' in t.data) && /No sales/.test(t.raw), 'discounts: an empty period gives noughts and says there were no sales', t.raw);
     ok((await look(a, 'a-north', 'discounts_given', { from: '2020-01-01', to: TODAY })).error && (await look(a, 'a-north', 'discounts_given', { from: D, to: D, shop: 'b-high' })).error, 'discounts: an over-long period and another owner’s shop are refused');
 
+    {
+      const mon = addDays(TODAY, -((new Date(`${TODAY}T12:00:00Z`).getUTCDay() + 6) % 7));
+      for (const [week, from, to] of [['this', mon, TODAY], ['last', addDays(mon, -7), addDays(mon, -1)]]) {
+        const w = await look(a, 'a-north', 'weekly_summary', { week }), same = await look(a, 'a-north', 'takings', { from, to });
+        ok(!w.error && w.data.week.from === from && w.data.week.to === to && w.data.week_before.from === addDays(from, -7) && w.data.this_week.cuts === same.data.total.cuts && w.data.this_week.takings === same.data.total.takings && /weak evidence/.test(w.raw) && !/Imran|07700|@/.test(w.raw), `weekly: ${week} week covers Monday to ${week === 'this' ? 'today' : 'Sunday'} and matches the takings look-up`, `${w.raw} ${same.raw}`);
+      }
+      const w = await look(a, 'a-north', 'weekly_summary', {});
+      ok(!w.error && w.data.week.to === addDays(mon, -1) && typeof w.data.change.takings === 'string', 'weekly: with nothing said it is the latest whole week, with the change worked out here', w.raw);
+      ok((await look(a, 'a-north', 'weekly_summary', { shop: 'b-high' })).error, 'weekly: another owner’s shop is refused');
+    }
+
     t = await look(a, 'a-north', 'how_customers_joined', { from: D, to: D });
     const j = t.data ?? {};
     ok(!t.error && j.finished_haircuts === 4 && j.walk_in_at_the_desk.haircuts === 2 && j.walk_in_at_the_desk.share === '50%' && j.walk_in_at_the_desk.takings === '£20' && j.walk_in_at_the_desk.average_wait_minutes === 20
