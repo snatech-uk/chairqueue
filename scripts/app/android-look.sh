@@ -36,13 +36,6 @@ go "https://chairqueue.com/queue/hampton-vale/"; shot 3-shop
 go "chairqueue://app/guides"; shot 4-guides
 go "chairqueue://signin"; shot 5-signin
 go "chairqueue://app/loyalty"; shot 6-loyalty
-# The queue place on the lock screen: the test puts the card up, then it is looked at locked and open.
-adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell pm grant $A android.permission.POST_NOTIFICATIONS
-adb shell am instrument -w -e class com.chairqueue.app.LiveCardTest $A.test/androidx.test.runner.AndroidJUnitRunner | tee shots/card.txt
-grep -q "^OK" shots/card.txt || { echo "The lock screen card does not work"; exit 1; }
-adb shell cmd statusbar expand-notifications; sleep 3; shot 7-card-list
-adb shell cmd statusbar collapse; adb shell input keyevent KEYCODE_SLEEP; sleep 2; adb shell input keyevent KEYCODE_WAKEUP; sleep 3; shot 8-card-locked
-adb shell wm dismiss-keyguard || true
+bash scripts/app/android-card.sh 7
 if adb logcat -d | grep -q "FATAL EXCEPTION"; then adb logcat -d | grep -A25 "FATAL EXCEPTION"; exit 1; fi
 echo "The app opened, its tab bar works, and nothing crashed."
