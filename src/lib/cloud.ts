@@ -742,7 +742,9 @@ export async function memberUsed(shop: string, uid: string): Promise<boolean> {
 // For the super admin and, where the super admin switched them on, the shop owner. The server
 // checks both again each time. Nothing asked or answered is stored.
 export type Said = { who: 'me' | 'ai'; text: string };
-export type Answer = { text: string; names: string[]; used: number; cap: number };
+// A change Ask AI has prepared and not made: the page shows it on a card, and only a tap saves it.
+export type Suggestion = { id: string; shop: string; shopName: string } & ({ action: 'note'; from: string; to: string } | { action: 'avg'; from: number; to: number } | { action: 'mode'; from: string; to: string } | { action: 'online'; from: boolean; to: boolean });
+export type Answer = { text: string; names: string[]; used: number; cap: number; suggestions?: Suggestion[] };
 export const askAi = (shop: string, talk: Said[], names: string[]) => ask<Answer>('askAi', { shop, talk, names }, 180_000);
 export type GooglePlace = { id: string; name: string; address: string };
 export type Review = { id: string; stars: number; name: string; text: string; at: string; reply: { text: string; at: string; state: string } | null };

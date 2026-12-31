@@ -158,6 +158,14 @@ export const staffGroups = (base)=>[
                     'Tap “Finish” on the chair, choose the service and cash or online, and save. A full loyalty card shows as a free haircut.'
                 ],
                 [
+                    'Taking one person out of the queue',
+                    'Tap the “⋯” button beside their number and choose “Remove from the queue”. Only that person is removed, and everyone else keeps their place.'
+                ],
+                [
+                    'A haircut at no charge',
+                    'When you finish the cut, choose the service and tap “No charge” in place of cash or online. Loyalty stamps are added by the till when the haircut is saved. They cannot be added by hand.'
+                ],
+                [
                     'Stopping the queue',
                     'Near closing time or when the shop is full, tap “Stop the queue”. Nobody new can join from a phone or the door code and the shop TV says the queue is closed. Everyone already waiting keeps their place, and you can still add walk-ins. It opens again by itself the next day, or tap “Reopen the queue”.'
                 ],
@@ -206,7 +214,7 @@ export const staffGroups = (base)=>[
                 ],
                 [
                     'Asking about your shop (Ask AI)',
-                    'If SNA Tech has switched it on for your shop, “Ask AI” is in your menu. Ask in plain words, for example “How did this week compare with last week?”, or paste in a review or an email and ask for a reply. It can look at your takings, queue and prices but cannot change anything. AI can be wrong, so check figures that matter on Takings, and leave out customers’ personal details.'
+                    'If SNA Tech has switched it on for your shop, “Ask AI” is in your menu. Ask in plain words, for example “How did this week compare with last week?”, or paste in a review or an email and ask for a reply. It can look at your takings, queue and prices. It never changes anything by itself: for the queue message, minutes per cut, how busy the shop looks and stopping or reopening online joining, it can prepare the change on a card, and nothing is saved until you tap Apply. AI can be wrong, so check figures that matter on Takings, and leave out customers’ personal details.'
                 ],
                 [
                     'Answering Google reviews',

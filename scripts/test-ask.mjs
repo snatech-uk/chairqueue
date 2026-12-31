@@ -221,6 +221,51 @@ try {
   ok(t.data.find((x) => x.shop === 'a-north').questions > 1, 'super admin: how much each shop has asked', t.raw);
   ok((await count('_super')).n === 5, 'super admin: their questions are counted apart, never against a shop');
 
+  // ---------- changes it can prepare, and never make ----------
+  {
+    const boardNow = async (shop = 'a-north') => (await get(`boards/${shop}`)).data;
+    const suggest = async (who, shop, name, input) => { script = [{ use: [name, input] }, { text: 'Prepared.' }]; const r = await ask(who, shop, 'Please change it'); return { r, s: seen() }; };
+    ok(first.body.tools.some((x) => x.name === 'suggest_queue_message') && /saved only if they tap Apply/.test(first.raw) && !/You can only look things up/.test(first.raw), 'suggest: the model is offered the suggest tools and told a tap saves, not it');
+    let g1 = await suggest(a, 'a-north', 'suggest_queue_message', { shop: 'a-north', message: '  Card machine down,\ncash only. Ask Barber A.  ' });
+    const s1 = g1.r.suggestions?.[0] ?? {};
+    ok(g1.r.suggestions?.length === 1 && s1.action === 'note' && s1.shop === 'a-north' && s1.shopName === 'A North' && s1.from === '' && s1.to === 'Card machine down, cash only. Ask Imran.', 'suggest: a queue message comes back as a card, with the barber’s real name in the words', JSON.stringify(g1.r));
+    ok(/NOT DONE/.test(g1.s.raw) && !g1.s.error && !/Imran/.test(g1.s.raw), 'suggest: the model is told it is not done', g1.s.raw);
+    ok((await boardNow()).note === '', 'suggest: and nothing is saved by the server');
+    for (const [name, input, why, label] of [
+      ['suggest_queue_message', { shop: 'a-north', message: 'x'.repeat(121) }, /at most 120/, 'a message over 120 characters'],
+      ['suggest_queue_message', { shop: 'a-north', message: 'Ring 07700 900123 to book' }, /cannot carry/, 'a message with a phone number'],
+      ['suggest_queue_message', { shop: 'a-north', message: 5 }, /as text/, 'a message that is not text'],
+      ['suggest_queue_message', { shop: 'b-high', message: 'Closed' }, /no such shop/, 'another owner’s shop'],
+      ['suggest_queue_message', { shop: 'a-south', message: 'Closed' }, /no such shop/, 'the owner’s shop with Ask AI off'],
+      ['suggest_queue_message', { shop: '__proto__', message: 'Closed' }, /no such shop/, 'a made-up shop'],
+      ['suggest_minutes_per_cut', { shop: 'a-north', minutes: 4 }, /5 to 90/, 'minutes below 5'],
+      ['suggest_minutes_per_cut', { shop: 'a-north', minutes: 25.5 }, /5 to 90/, 'minutes that are not whole'],
+      ['suggest_minutes_per_cut', { shop: 'a-north', minutes: 20 }, /already 20 minutes/, 'the value it already has'],
+      ['suggest_how_busy', { shop: 'a-north', level: 'paused' }, /must be one of/, 'a level it may not set'],
+      ['suggest_online_joining', { shop: 'a-north', open: 'no' }, /true to reopen/, 'an answer that is not yes or no'],
+      ['suggest_call_next', { shop: 'a-north' }, /no such tool/, 'a tool that does not exist (calling the next customer)'],
+    ]) {
+      const g = await suggest(a, 'a-north', name, input);
+      ok(g.s.error && why.test(g.s.raw) && g.r.suggestions.length === 0 && !/777|Rival|South/.test(g.s.raw), `suggest: refused for ${label}`, `${g.s.raw} ${JSON.stringify(g.r.suggestions)}`);
+    }
+    script = [{ use: ['suggest_minutes_per_cut', { shop: 'a-north', minutes: 30 }] }, { use: ['suggest_how_busy', { shop: 'a-north', level: 'busy' }] }, { use: ['suggest_online_joining', { shop: 'a-north', open: false }] }, { use: ['suggest_minutes_per_cut', { shop: 'a-north', minutes: 25 }] }, { text: 'Prepared.' }];
+    r = await ask(a, 'a-north', 'Change three things');
+    const got = Object.fromEntries((r.suggestions ?? []).map((x) => [x.action, x]));
+    ok(r.suggestions.length === 3 && got.avg.from === 20 && got.avg.to === 25 && got.mode.from === 'auto' && got.mode.to === 'busy' && got.online.from === true && got.online.to === false, 'suggest: minutes, how busy and online joining; a second go at one setting replaces the first', JSON.stringify(r.suggestions));
+    const still = await boardNow();
+    ok(still.avg === 20 && still.mode === 'auto' && still.online === true && still.note === '', 'suggest: the queue is untouched after all of those', JSON.stringify(still));
+    script = [{ use: ['suggest_online_joining', { shop: 'a-north', open: false }] }, { stop: 'refusal' }];
+    r = await ask(a, 'a-north', 'Stop it');
+    ok(r.suggestions.length === 0, 'suggest: a declined answer carries no card', JSON.stringify(r));
+    await put('boards/a-south', { ...board({ b1: man('Southerner', 1) }), day: Y });
+    let g2 = await suggest(sup, 'a-south', 'suggest_queue_message', { shop: 'a-south', message: 'Closed' });
+    ok(g2.s.error && /not been opened/.test(g2.s.raw), 'suggest: refused before today’s queue is opened', g2.s.raw);
+    await put('boards/a-south', board({ b1: man('Southerner', 1) }));
+    g2 = await suggest(sup, '', 'suggest_online_joining', { shop: 'a-south', open: false });
+    ok(g2.r.suggestions.length === 1 && g2.r.suggestions[0].shop === 'a-south', 'suggest: the super admin can prepare one for any shop', JSON.stringify(g2.r));
+    for (const who of [b, cust]) ok((await save('boards/a-north', { ...(await boardNow()), note: 'Hacked' }, who)) === 403, 'rules: a card’s change cannot be saved by another owner or a customer');
+  }
+
   // ---------- limits, failures, switching off ----------
   const before = (await count('a-north')).n;
   script = [{ fail: 500 }, { fail: 500 }];
@@ -332,6 +377,35 @@ try {
   await waitText(A, '[data-log]', /Fine\./);
   const m = sent.at(-1).body.messages;
   ok(m.length === 3 && !/Imran/.test(sent.at(-1).raw) && /And Barber A\?/.test(JSON.stringify(m)), 'ask page: a follow-up sends the conversation, names hidden again', JSON.stringify(m));
+  // A change it prepared: shown on a card, and saved only by the tap.
+  {
+    const boardNow = async () => (await get('boards/a-north')).data;
+    script = [{ use: ['suggest_queue_message', { shop: 'a-north', message: 'Back at 2pm <b>x</b>' }] }, { use: ['suggest_minutes_per_cut', { shop: 'a-north', minutes: 25 }] }, { text: 'I have prepared both. Check the cards and tap Apply.' }];
+    await setValue(A, '#ai-q', 'Say back at 2pm and allow 25 minutes a cut');
+    await submit(A, '[data-form]');
+    ok(await until(async () => (await A.$$('[data-card]')).length === 2), 'card: each prepared change shows on its own card', await txt(A, '[data-log]'));
+    const cardText = await txt(A, '[data-card="note"]');
+    ok(/A North/.test(cardText) && /No message/.test(cardText) && /“Back at 2pm <b>x<\/b>”/.test(cardText) && /Nothing changes until you tap Apply/.test(cardText) && !(await A.$('[data-card] b b')), 'card: it shows the shop, the value now and the exact new words, as text', cardText);
+    await sleep(1500);
+    let live = await boardNow();
+    ok(live.note === '' && live.avg === 20, 'card: nothing is saved while the card just sits there', JSON.stringify(live));
+    await shot(A, 'ask-cards');
+    await tap(A, '[data-card="note"] [data-apply]');
+    ok(await waitText(A, '[data-card="note"]', /Saved\./) && (await boardNow()).note === 'Back at 2pm <b>x</b>' && !(await A.$('[data-card="note"] [data-apply]')), 'card: Apply saves it, once, under the owner’s own login', await txt(A, '[data-card="note"]'));
+    ok((await boardNow()).avg === 20, 'card: applying one card leaves the other alone');
+    await tap(A, '[data-card="avg"] [data-skip]');
+    ok(await waitText(A, '[data-card="avg"]', /Not changed\./) && (await boardNow()).avg === 20 && !(await A.$('[data-card="avg"] [data-apply]')), 'card: “Don’t change” saves nothing and takes the button away');
+    script = [{ use: ['suggest_online_joining', { shop: 'a-north', open: false }] }, { text: 'Prepared. Tap Apply to stop online joining.' }];
+    await setValue(A, '#ai-q', 'Stop online joining');
+    await submit(A, '[data-form]');
+    await until(() => A.$('[data-card="online"]'));
+    ok(/tapped Apply and it is now “Back at 2pm/.test(sent.at(-1).raw) && /chose not to change it/.test(sent.at(-1).raw), 'card: the next question tells the model what became of the cards', JSON.stringify(sent.at(-1).body.messages).slice(0, 600));
+    await put('boards/a-north', { ...(await boardNow()), online: false, updatedAt: Date.now() }); // the desk stops the queue first
+    await tap(A, '[data-card="online"] [data-apply]');
+    ok(await waitText(A, '[data-card="online"]', /changed by someone else/), 'card: a card made before someone else changed the setting is refused', await txt(A, '[data-card="online"]'));
+    await put('boards/a-north', { ...(await boardNow()), online: true, note: '', updatedAt: Date.now() });
+    await shot(A, 'ask-cards-done');
+  }
   script = [{ fail: 500 }, { fail: 500 }];
   await setValue(A, '#ai-q', 'Keep my words');
   await submit(A, '[data-form]');
