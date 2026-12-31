@@ -51,6 +51,17 @@ the browser with `actStaff` and `setOptions`, under the person's own login, so t
 before someone else changed the setting is refused. It cannot call, move or remove anyone in the queue, or touch
 sales, percentages, loyalty cards, prices or logins.
 
+It can also prepare three changes to what a shop has published on its Prices page: the price of one service
+(`suggest_price`), special hours for one date (`suggest_special_hours`) and the website notice (`suggest_notice`).
+Apply runs `applyPublished` in `src/lib/cloud.ts`: one transaction that reads the published record, refuses if the
+value is no longer what the card showed, writes the whole record back (list, dates and notice) and adds a line to
+`menus/{shop}/changes` (who, when, before and after). Lines can only be added (`rules/owner.rules`). The page lists
+the latest under "Changes made from Ask AI"; Undo applies the reverse the same way and is refused if the value has
+changed again. Where a business shares one price list, the card says the price changes at all its shops. A shop that
+has never published its Prices page must do that once first. The card warns when the Prices page has unpublished
+edits on this device. Publishing this needs the rules put on every database first
+(`node scripts/project/rules.mjs --account <google account> --write`), then the functions, then the site.
+
 ## What is stored
 
 | Where | What | Who can read it |

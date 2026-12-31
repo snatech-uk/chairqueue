@@ -266,6 +266,50 @@ try {
     for (const who of [b, cust]) ok((await save('boards/a-north', { ...(await boardNow()), note: 'Hacked' }, who)) === 403, 'rules: a card’s change cannot be saved by another owner or a customer');
   }
 
+  // ---------- prices, special hours and the notice: prepared, never saved by the server ----------
+  {
+    const menuNow = async () => { const d = (await get('menus/a-north')).data; return { cats: JSON.parse(d.json), visit: JSON.parse(d.visit ?? '{}'), raw: d }; };
+    const suggest = async (who, shop, name, input) => { script = [{ use: [name, input] }, { text: 'Prepared.' }]; const r = await ask(who, shop, 'Please change it'); return { r, s: seen() }; };
+    const day = addDays(TODAY, 5);
+    ok(['suggest_price', 'suggest_special_hours', 'suggest_notice'].every((n) => first.body.tools.some((x) => x.name === n)), 'publish: the model is offered the price, hours and notice tools');
+    let g = await suggest(a, 'a-north', 'suggest_price', { shop: 'a-north', service: ' fade ', new_price: 22.5 });
+    const p1 = g.r.suggestions?.[0] ?? {};
+    ok(g.r.suggestions?.length === 1 && p1.action === 'price' && p1.list === 'shop' && p1.cat === 'Cuts' && p1.item === 'Fade' && p1.from === '£20' && p1.to === '£22.50' && /NOT DONE/.test(g.s.raw), 'publish: a price change comes back as a card with the price now and the new one', JSON.stringify(g.r));
+    g = await suggest(a, 'a-north', 'suggest_special_hours', { shop: 'a-north', date: day, closed: true });
+    ok(g.r.suggestions?.[0]?.action === 'hours' && g.r.suggestions[0].from === null && g.r.suggestions[0].to.closed === true && g.r.suggestions[0].to.date === day, 'publish: a day closed comes back as a card', JSON.stringify(g.r));
+    g = await suggest(a, 'a-north', 'suggest_special_hours', { shop: 'a-north', date: day, open: '10:00', close: '14:00' });
+    ok(g.r.suggestions?.[0]?.to?.open === '10:00' && g.r.suggestions[0].to.close === '14:00' && g.r.suggestions[0].to.closed === false, 'publish: so do different hours for a date', JSON.stringify(g.r));
+    g = await suggest(a, 'a-north', 'suggest_notice', { shop: 'a-north', notice: 'Closed Monday. Ask for Barber A.' });
+    ok(g.r.suggestions?.[0]?.action === 'notice' && g.r.suggestions[0].from === 'Closed Monday' && g.r.suggestions[0].to === 'Closed Monday. Ask for Imran.' && !/Imran/.test(g.s.raw), 'publish: a notice comes back as a card, the barber’s name kept from the model', JSON.stringify(g.r));
+    for (const [name, input, why, label] of [
+      ['suggest_price', { shop: 'a-north', service: 'Perm', new_price: 30 }, /no service with exactly that name.*Fade/, 'a service that is not on the list'],
+      ['suggest_price', { shop: 'a-north', service: 'Fade', new_price: 0.1 }, /£0\.50 to £500/, 'a price too low'],
+      ['suggest_price', { shop: 'a-north', service: 'Fade', new_price: 9999 }, /£0\.50 to £500/, 'a price too high'],
+      ['suggest_price', { shop: 'a-north', service: 'Fade', new_price: 20 }, /already £20/, 'the price it already has'],
+      ['suggest_price', { shop: 'b-high', service: 'Fade', new_price: 30 }, /no such shop/, 'another owner’s shop'],
+      ['suggest_special_hours', { shop: 'a-north', date: addDays(TODAY, -1), closed: true }, /from today/, 'a date in the past'],
+      ['suggest_special_hours', { shop: 'a-north', date: '2027-02-30', closed: true }, /YYYY-MM-DD/, 'a date that does not exist'],
+      ['suggest_special_hours', { shop: 'a-north', date: day, open: '18:00', close: '09:00' }, /opening time first/, 'closing before opening'],
+      ['suggest_special_hours', { shop: 'a-north', date: day, remove: true }, /no special hours/, 'taking away hours that are not there'],
+      ['suggest_notice', { shop: 'a-north', notice: 'x'.repeat(281) }, /at most 280/, 'a notice over 280 characters'],
+      ['suggest_notice', { shop: 'a-north', notice: 'Email bob@example.com' }, /cannot carry/, 'a notice with an email address'],
+      ['suggest_notice', { shop: 'a-north', notice: 'Closed Monday' }, /already says that/, 'the notice it already has'],
+    ]) {
+      g = await suggest(a, 'a-north', name, input);
+      ok(g.s.error && why.test(g.s.raw) && g.r.suggestions.length === 0, `publish: refused for ${label}`, `${g.s.raw} ${JSON.stringify(g.r.suggestions)}`);
+    }
+    g = await suggest(sup, 'a-south', 'suggest_notice', { shop: 'a-south', notice: 'Hello' });
+    ok(g.s.error && /not published its prices page yet/.test(g.s.raw), 'publish: refused where the shop has never published its prices page', g.s.raw);
+    const m = await menuNow();
+    ok(m.cats[0].items[0].price === '£20' && m.visit.notice === 'Closed Monday' && m.visit.overrides.length === 0 && m.raw.updatedAt === 1 && !/documents/.test((await get('menus/a-north/changes')).raw), 'publish: after all of those nothing is saved and the history is empty', JSON.stringify(m.raw));
+    const line = { what: JSON.stringify({ action: 'notice', from: 'a', to: 'b' }), at: Date.now(), uid: a.uid, undo: '' };
+    ok((await save('menus/a-north/changes/t1', { ...line, uid: b.uid }, b)) === 403 && (await save('menus/a-north/changes/t1', line, cust)) === 403, 'rules: another owner or a customer cannot write in a shop’s history');
+    ok((await save('menus/a-north/changes/t1', { ...line, uid: b.uid }, a)) === 403 && (await save('menus/a-north/changes/t1', { ...line, extra: 1 }, a)) === 403, 'rules: a history line must carry the writer’s own id and nothing extra');
+    ok((await save('menus/a-north/changes/t1', line, a)) === 200 && (await save('menus/a-north/changes/t1', { ...line, what: 'x' }, a)) === 403 && (await fetch(url('menus/a-north/changes/t1'), { method: 'DELETE', headers: { Authorization: `Bearer ${a.token}` } })).status === 403, 'rules: the owner can add a history line, and nobody can alter or remove it');
+    ok((await get('menus/a-north/changes/t1', b)).status === 403 && (await get('menus/a-north/changes/t1', a)).status === 200, 'rules: only the shop’s own people can read its history');
+    await fetch(url('menus/a-north/changes/t1'), { method: 'DELETE', headers: ADMIN });
+  }
+
   // ---------- limits, failures, switching off ----------
   const before = (await count('a-north')).n;
   script = [{ fail: 500 }, { fail: 500 }];
@@ -405,6 +449,53 @@ try {
     ok(await waitText(A, '[data-card="online"]', /changed by someone else/), 'card: a card made before someone else changed the setting is refused', await txt(A, '[data-card="online"]'));
     await put('boards/a-north', { ...(await boardNow()), online: true, note: '', updatedAt: Date.now() });
     await shot(A, 'ask-cards-done');
+  }
+  // Prices, special hours and the notice: saved by the tap, written in the history, and undone from it.
+  {
+    const menuNow = async () => { const d = (await get('menus/a-north')).data; return { cats: JSON.parse(d.json), visit: JSON.parse(d.visit ?? '{}') }; };
+    const day = addDays(TODAY, 5);
+    script = [{ use: ['suggest_price', { shop: 'a-north', service: 'Fade', new_price: 22 }] }, { use: ['suggest_special_hours', { shop: 'a-north', date: day, closed: true }] }, { use: ['suggest_notice', { shop: 'a-north', notice: 'Cash only <i>today</i>' }] }, { text: 'I have prepared all three. Check the cards and tap Apply.' }];
+    await setValue(A, '#ai-q', 'Fade to £22, closed that day, and a notice');
+    await submit(A, '[data-form]');
+    ok(await until(async () => (await A.$('[data-card="price"]')) && (await A.$('[data-card="hours"]')) && (await A.$('[data-card="notice"]'))), 'publish card: price, hours and notice each show on a card', await txt(A, '[data-log]'));
+    const priceText = await txt(A, '[data-card="price"]');
+    ok(/Price of Fade/.test(priceText) && /£20/.test(priceText) && /£22/.test(priceText) && /Nothing changes until you tap Apply/.test(priceText) && !/not published yet/.test(priceText), 'publish card: it shows the service, the price now and the new price', priceText);
+    await sleep(1200);
+    ok((await menuNow()).cats[0].items[0].price === '£20', 'publish card: nothing is saved while the cards just sit there');
+    await shot(A, 'ask-publish-cards');
+    await tap(A, '[data-card="price"] [data-apply]');
+    let now = await menuNow();
+    ok(await waitText(A, '[data-card="price"]', /Saved and published/) && (now = await menuNow()).cats[0].items[0].price === '£22' && now.cats[0].items[0].name === 'Fade' && now.visit.notice === 'Closed Monday', 'publish card: Apply saves the new price and keeps the rest of the record', JSON.stringify(now));
+    await tap(A, '[data-card="hours"] [data-apply]');
+    await waitText(A, '[data-card="hours"]', /Saved and published/);
+    await tap(A, '[data-card="notice"] [data-apply]');
+    await waitText(A, '[data-card="notice"]', /Saved and published/);
+    now = await menuNow();
+    ok(now.visit.notice === 'Cash only <i>today</i>' && now.visit.overrides.length === 1 && now.visit.overrides[0].date === day && now.visit.overrides[0].closed === true && now.cats[0].items[0].price === '£22', 'publish card: hours and notice save too, each keeping the others', JSON.stringify(now));
+    ok(await until(async () => (await A.$$('[data-hist-list] li')).length === 3) && !(await A.$('[data-hist-list] i')), 'history: each applied change is listed, as text', await txt(A, '[data-hist]'));
+    const lines = (await get('menus/a-north/changes')).raw;
+    ok((lines.match(/"uid"/g) ?? []).length === 3 && lines.includes(a.uid), 'history: each line records who made the change', lines.slice(0, 300));
+    await A.$eval('[data-hist]', (e) => { e.open = true; });
+    await shot(A, 'ask-history');
+    const undo = async (n) => { const b = (await A.$$('[data-hist-list] [data-undo]'))[n]; await b.evaluate((e) => e.click()); };
+    await undo(2); // the oldest: the price
+    ok(await waitText(A, '[data-hist-msg]', /Undone\./) && (await menuNow()).cats[0].items[0].price === '£20' && (await menuNow()).visit.notice === 'Cash only <i>today</i>', 'history: Undo puts the old price back and leaves the rest', JSON.stringify(await menuNow()));
+    ok(await until(async () => /Undone/.test(await txt(A, '[data-hist-list]')) && (await A.$$('[data-hist-list] li')).length === 4 && (await A.$$('[data-hist-list] [data-undo]')).length === 2), 'history: the undo is itself listed, and an undone change cannot be undone twice', await txt(A, '[data-hist-list]'));
+    const d = (await get('menus/a-north')).data;
+    await put('menus/a-north', { ...d, visit: JSON.stringify({ notice: 'Someone else wrote this', overrides: JSON.parse(d.visit).overrides }), updatedAt: Date.now() });
+    await undo(0); // the newest: the notice, since changed on the Prices page
+    ok(await waitText(A, '[data-hist-msg]', /changed again since/) && (await menuNow()).visit.notice === 'Someone else wrote this', 'history: Undo is refused when it has been changed again since', await txt(A, '[data-hist-msg]'));
+    script = [{ use: ['suggest_price', { shop: 'a-north', service: 'Fade', new_price: 25 }] }, { text: 'Prepared.' }];
+    await A.evaluate(() => localStorage.setItem('hb-menu-v1:a-north', '[]'));
+    await setValue(A, '#ai-q', 'Fade to £25');
+    await submit(A, '[data-form]');
+    await until(async () => (await A.$$('[data-card="price"]')).length === 2);
+    const last = (await A.$$('[data-card="price"]')).at(-1);
+    ok(/not published yet/.test(await last.evaluate((e) => e.textContent)), 'publish card: it warns about unpublished edits on the Prices page on this device');
+    await put('menus/a-north', { json: JSON.stringify([{ name: 'Cuts', items: [{ name: 'Fade', price: '£21', note: '' }] }]), visit: JSON.stringify({ notice: 'Closed Monday', overrides: [] }), updatedAt: Date.now() });
+    await (await last.$('[data-apply]')).evaluate((e) => e.click());
+    ok(await until(async () => /changed by someone else/.test(await last.evaluate((e) => e.textContent))) && (await menuNow()).cats[0].items[0].price === '£21', 'publish card: a card made before the price was changed elsewhere is refused');
+    await A.evaluate(() => localStorage.removeItem('hb-menu-v1:a-north'));
   }
   script = [{ fail: 500 }, { fail: 500 }];
   await setValue(A, '#ai-q', 'Keep my words');

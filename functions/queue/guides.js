@@ -214,7 +214,7 @@ export const staffGroups = (base)=>[
                 ],
                 [
                     'Asking about your shop (Ask AI)',
-                    'If SNA Tech has switched it on for your shop, “Ask AI” is in your menu. Ask in plain words, for example “How did this week compare with last week?”, or paste in a review or an email and ask for a reply. It can look at your takings, queue and prices. It never changes anything by itself: for the queue message, minutes per cut, how busy the shop looks and stopping or reopening online joining, it can prepare the change on a card, and nothing is saved until you tap Apply. AI can be wrong, so check figures that matter on Takings, and leave out customers’ personal details.'
+                    'If SNA Tech has switched it on for your shop, “Ask AI” is in your menu. Ask in plain words, for example “How did this week compare with last week?”, or paste in a review or an email and ask for a reply. It can look at your takings, queue and prices. It never changes anything by itself: for the queue message, minutes per cut, how busy the shop looks, stopping or reopening online joining, the price of a service, special hours for a date and the notice on your page, it can prepare the change on a card, and nothing is saved until you tap Apply. Price, hours and notice changes you apply are listed under “Changes made from Ask AI” on that page, each with an Undo button. AI can be wrong, so check figures that matter on Takings, and leave out customers’ personal details.'
                 ],
                 [
                     'Answering Google reviews',

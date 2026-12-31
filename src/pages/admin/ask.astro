@@ -40,6 +40,12 @@ import Base from '../../layouts/Base.astro';
           </div>
           <p class="u-msg" data-msg role="alert" hidden></p>
         </form>
+        <details class="rp__card ai__hist" data-hist hidden>
+          <summary>Changes made from Ask AI</summary>
+          <p class="u-hint">Price, special hours and notice changes you applied here, newest first. Undo puts back what was there before.</p>
+          <ul data-hist-list></ul>
+          <p class="ai__cardState" data-hist-msg role="status" hidden></p>
+        </details>
         <p class="u-hint">AI can be wrong, so check figures that matter on Takings. It never changes anything by itself: where it suggests a change, nothing is saved until you tap Apply. Please leave out customers’ names, phone numbers and other personal details. Your question and the shop’s figures it needs go to Anthropic, the company that makes the AI, outside the UK. Barbers’ names are hidden, customers’ details are never sent, and ChairQueue keeps no copy of the conversation.</p>
       </div>
     </div>
@@ -49,6 +55,7 @@ import Base from '../../layouts/Base.astro';
 <script>
   import * as cloud from '../../lib/cloud';
   import { setOptions, type Board, type LiveMode } from '../../lib/board';
+  import { draftKey } from '../../lib/menu';
   import { renderMarkdown } from '../../lib/markdown';
   import { openTool } from '../../lib/shop-tool';
 
@@ -76,9 +83,55 @@ import Base from '../../layouts/Base.astro';
   // Nothing is saved until Apply is tapped. It is then saved here, under this person's own login,
   // exactly as the queue desk saves it, and the database rules decide whether they may.
   const LEVEL: Record<string, string> = { auto: 'Worked out from the queue', quiet: 'Quiet: walk straight in', steady: 'Short wait', busy: 'Busy', 'very-busy': 'Very busy', paused: 'Not cutting right now' };
-  const TITLE = { note: 'Message customers see on the queue', avg: 'Minutes allowed per cut', mode: 'How busy the shop looks', online: 'Online joining' };
-  const shown = (s: cloud.Suggestion, v: string | number | boolean) => s.action === 'note' ? (v ? `“${v}”` : 'No message') : s.action === 'avg' ? `${v} minutes` : s.action === 'mode' ? LEVEL[String(v)] ?? String(v) : v ? 'Open: customers can join from a phone' : 'Stopped: nobody new can join from a phone or the door code';
-  const SEEN = { note: 'Customers will read these exact words on their phones and on the shop TV.', avg: 'Waiting times shown to customers are worked out from this.', mode: 'Customers see this on the shop’s page.', online: 'Everyone already waiting keeps their place, and walk-ins can still be added at the desk.' };
+  const dayText = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const title = (s: cloud.Suggestion) => s.action === 'note' ? 'Message customers see on the queue' : s.action === 'avg' ? 'Minutes allowed per cut' : s.action === 'mode' ? 'How busy the shop looks' : s.action === 'online' ? 'Online joining'
+    : s.action === 'price' ? `Price of ${s.item}` : s.action === 'hours' ? `Opening hours on ${dayText(s.date)}` : 'Notice on the shop’s page';
+  const shown = (s: cloud.Suggestion, v: cloud.Suggestion['from']) => s.action === 'note' ? (v ? `“${v}”` : 'No message') : s.action === 'avg' ? `${v} minutes` : s.action === 'mode' ? LEVEL[String(v)] ?? String(v)
+    : s.action === 'online' ? (v ? 'Open: customers can join from a phone' : 'Stopped: nobody new can join from a phone or the door code')
+    : s.action === 'price' ? String(v) : s.action === 'notice' ? (v ? `“${v}”` : 'No notice')
+    : (() => { const o = v as cloud.SpecialHours | null; return !o ? 'The usual hours' : o.closed ? 'Closed all day' : `${o.open} to ${o.close}`; })();
+  const SEEN = { note: 'Customers will read these exact words on their phones and on the shop TV.', avg: 'Waiting times shown to customers are worked out from this.', mode: 'Customers see this on the shop’s page.', online: 'Everyone already waiting keeps their place, and walk-ins can still be added at the desk.',
+    price: 'Customers see this price on the shop’s page, and the till offers it when a cut is finished.', hours: 'Customers see these hours on the shop’s page for that date only.', notice: 'Customers will read these exact words on the shop’s page.' };
+  // Edits left unpublished on the Prices page on this device would later replace a change made here.
+  const draftHere = (id: string) => { try { return Boolean(localStorage.getItem(draftKey(id)) || localStorage.getItem(`hb-visit-v1:${id}`)); } catch { return false; } };
+  const save = (s: cloud.Suggestion) => cloud.isPublished(s) ? cloud.applyPublished(s)
+    : cloud.actStaff(s.shop, (b: Board, now: number) => {
+      if (b[s.action] !== s.from) throw new Stale(); // someone changed it since the card was made
+      return setOptions(b, s.action === 'note' ? { note: s.to } : s.action === 'avg' ? { avg: s.to } : s.action === 'mode' ? { mode: s.to as LiveMode } : { online: s.to }, now);
+    });
+  const isStale = (e: unknown) => e instanceof Stale || (e as { code?: string })?.code === 'stale';
+
+  // ---------- the history of price, hours and notice changes, with undo ----------
+  const hist = $<HTMLDetailsElement>('[data-hist]'), histList = $('[data-hist-list]'), histMsg = $('[data-hist-msg]');
+  const history = async () => {
+    const forShop = shop;
+    let rows: cloud.Change[] = [];
+    try { rows = await cloud.publishedChanges(forShop, ''); } catch { rows = []; }
+    if (forShop !== shop) return;
+    hist.hidden = !rows.length;
+    const undone = new Set(rows.map((r) => r.undo).filter(Boolean));
+    histList.replaceChildren(...rows.map((r) => {
+      const li = document.createElement('li'), text = document.createElement('span'), when = document.createElement('small');
+      when.textContent = new Date(r.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+      text.textContent = `${r.undo ? 'Undo: ' : ''}${title(r.s)}: ${shown(r.s, r.s.from)} to ${shown(r.s, r.s.to)}`;
+      li.append(when, text);
+      if (undone.has(r.id)) { const u = document.createElement('small'); u.textContent = 'Undone'; li.append(u); }
+      else if (!r.undo) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'u-btn u-btn--sm'; b.textContent = 'Undo'; b.dataset.undo = r.id;
+        b.addEventListener('click', async () => {
+          b.disabled = true;
+          const back = { ...r.s, from: r.s.to, to: r.s.from } as cloud.PublishedSuggestion;
+          try { await cloud.applyPublished(back, r.id); histMsg.textContent = 'Undone. It is back to what it was before.'; }
+          catch (e) { histMsg.textContent = isStale(e) ? 'Not undone: it has been changed again since. Change it on the Prices page.' : cloud.denied(e) ? 'Not undone: your login is not allowed to change this.' : 'Not undone. Check the internet connection and try again.'; }
+          histMsg.hidden = false;
+          history();
+        });
+        li.append(b);
+      }
+      return li;
+    }));
+  };
   class Stale extends Error {}
   function card(s: cloud.Suggestion, at: number): HTMLElement {
     const el = document.createElement('section');
@@ -86,12 +139,12 @@ import Base from '../../layouts/Base.astro';
     el.dataset.card = s.action;
     const row = (label: string, value: string, cls = '') => { const p = document.createElement('p'); p.className = cls; const b = document.createElement('small'); b.textContent = label; const v = document.createElement('span'); v.textContent = value; p.append(b, v); return p; };
     const head = document.createElement('b');
-    head.textContent = `Suggested change: ${TITLE[s.action]}`;
+    head.textContent = `Suggested change: ${title(s)}`;
     const where = document.createElement('small');
-    where.textContent = s.shopName;
+    where.textContent = s.action === 'price' && s.list === 'business' ? `${s.shopName} and every other shop on the same price list` : s.shopName;
     const note = document.createElement('p');
     note.className = 'u-hint';
-    note.textContent = `${SEEN[s.action]} Nothing changes until you tap Apply.`;
+    note.textContent = `${SEEN[s.action]}${s.action === 'price' && s.list === 'business' ? ' This changes all your shops.' : ''} Nothing changes until you tap Apply.${cloud.isPublished(s) && draftHere(s.shop) ? ' You have edits on the Prices page on this device that are not published yet: publishing them later would replace this change.' : ''}`;
     const acts = document.createElement('div');
     acts.className = 'ai__cardActs';
     const apply = document.createElement('button'), skip = document.createElement('button');
@@ -112,19 +165,17 @@ import Base from '../../layouts/Base.astro';
       state.textContent = text;
       state.hidden = false;
       el.dataset.state = done ? 'done' : 'closed';
-      if (mine === turn && talk[at]?.who === 'ai') talk[at] = { who: 'ai', text: `${talk[at].text}\n\n[${TITLE[s.action]} at ${s.shopName}: ${memo}]` };
+      if (mine === turn && talk[at]?.who === 'ai') talk[at] = { who: 'ai', text: `${talk[at].text}\n\n[${title(s)} at ${s.shopName}: ${memo}]` };
     };
     apply.addEventListener('click', async () => {
       apply.disabled = skip.disabled = true;
       apply.textContent = 'Saving…';
       try {
-        await cloud.actStaff(s.shop, (b: Board, now: number) => {
-          if (b[s.action] !== s.from) throw new Stale(); // someone changed it since the card was made
-          return setOptions(b, s.action === 'note' ? { note: s.to } : s.action === 'avg' ? { avg: s.to } : s.action === 'mode' ? { mode: s.to as LiveMode } : { online: s.to }, now);
-        });
-        end('Saved. Customers and the shop TV now see it.', `the person tapped Apply and it is now ${shown(s, s.to)}`, true);
+        await save(s);
+        end(cloud.isPublished(s) ? 'Saved and published. You can undo it under “Changes made from Ask AI” below.' : 'Saved. Customers and the shop TV now see it.', `the person tapped Apply and it is now ${shown(s, s.to)}`, true);
+        if (cloud.isPublished(s)) history();
       } catch (e) {
-        if (e instanceof Stale) end('Not saved: this setting was changed by someone else after the card was made. Ask again to see it as it is now.', 'not saved, because the setting had been changed since');
+        if (isStale(e)) end('Not saved: this setting was changed by someone else after the card was made. Ask again to see it as it is now.', 'not saved, because the setting had been changed since');
         else { apply.disabled = skip.disabled = false; apply.textContent = 'Apply'; state.textContent = cloud.denied(e) ? 'Not saved: your login is not allowed to change this.' : 'Not saved. Check the internet connection and tap Apply again.'; state.hidden = false; }
       }
     });
@@ -181,5 +232,5 @@ import Base from '../../layouts/Base.astro';
   $('[data-ideas]').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) ask(b.textContent!); });
   fresh.addEventListener('click', () => { restart(); box.focus(); });
 
-  openTool(root, 'askAi', { allShops: true, off: 'SNA Tech can switch on Ask AI for you.', signIn: 'Sign in as the shop owner to use Ask AI' }, (p) => { shop = p.shop; restart(); });
+  openTool(root, 'askAi', { allShops: true, off: 'SNA Tech can switch on Ask AI for you.', signIn: 'Sign in as the shop owner to use Ask AI' }, (p) => { shop = p.shop; restart(); hist.hidden = true; histMsg.hidden = true; history(); });
 </script>
