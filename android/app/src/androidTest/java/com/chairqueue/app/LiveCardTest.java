@@ -1,6 +1,7 @@
 package com.chairqueue.app;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Notification;
@@ -40,6 +41,11 @@ public class LiveCardTest {
         Notification card = now[0].getNotification();
         assertEquals("Time to set off", card.extras.getString(Notification.EXTRA_TITLE));
         assertTrue(now[0].isOngoing());
-        if (Build.VERSION.SDK_INT >= 36) assertTrue("may sit at the top of the lock screen", card.hasPromotableCharacteristics());
+        // Everything Android asks of a card that sits at the top of the lock screen (a Live Update).
+        assertTrue(card.extras.getBoolean("android.requestPromotedOngoing"));
+        assertFalse(card.extras.getBoolean(Notification.EXTRA_COLORIZED));
+        // The first release of Android 16 had other rules (it wanted a coloured card) and did not show
+        // Live Updates yet, so the phone's own answer counts from 16's later releases (36.1) on.
+        if (Build.VERSION.SDK_INT >= 36 && Build.VERSION.SDK_INT_FULL >= 3_600_001) assertTrue("may sit at the top of the lock screen", card.hasPromotableCharacteristics());
     }
 }
