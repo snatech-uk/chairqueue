@@ -743,7 +743,57 @@ export async function memberUsed(shop: string, uid: string): Promise<boolean> {
 // checks both again each time. Nothing asked or answered is stored.
 export type Said = { who: 'me' | 'ai'; text: string };
 // A change Ask AI has prepared and not made: the page shows it on a card, and only a tap saves it.
-export type Suggestion = { id: string; shop: string; shopName: string } & ({ action: 'note'; from: string; to: string } | { action: 'avg'; from: number; to: number } | { action: 'mode'; from: string; to: string } | { action: 'online'; from: boolean; to: boolean });
+export type SpecialHours = { date: string; open: string; close: string; closed: boolean };
+type Head = { id: string; shop: string; shopName: string };
+export type QueueSuggestion = Head & ({ action: 'note'; from: string; to: string } | { action: 'avg'; from: number; to: number } | { action: 'mode'; from: string; to: string } | { action: 'online'; from: boolean; to: boolean });
+// A change to what the shop has published on its Prices page: one price, one date's hours, or the notice.
+export type PublishedSuggestion = Head & ({ action: 'price'; list: 'shop' | 'business'; biz: string; cat: string; item: string; from: string; to: string }
+  | { action: 'hours'; date: string; from: SpecialHours | null; to: SpecialHours | null }
+  | { action: 'notice'; from: string; to: string });
+export type Suggestion = QueueSuggestion | PublishedSuggestion;
+export const isPublished = (s: Suggestion): s is PublishedSuggestion => s.action === 'price' || s.action === 'hours' || s.action === 'notice';
+// Saves one such change under this person's own login, and writes a line in the shop's history
+// of changes in the same step. Throws 'stale' if what is published is no longer what the card showed.
+export type Change = { id: string; at: number; undo: string; s: PublishedSuggestion };
+const hoursKey = (o: SpecialHours | null | undefined) => (!o ? '' : o.closed ? 'closed' : `${o.open}-${o.close}`);
+const stale = () => Object.assign(new Error('changed since'), { code: 'stale' });
+export async function applyPublished(s: PublishedSuggestion, undo = ''): Promise<void> {
+  const { auth } = fb();
+  if (!auth.currentUser) throw Object.assign(new Error('sign in first'), { code: 'signin' });
+  const db = await at(s.shop), own = doc(db, 'menus', s.shop);
+  const target = s.action === 'price' && s.list === 'business' ? doc(db, 'bizMenus', s.biz) : own;
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(target), had = snap.data() ?? {}, now = Date.now();
+    const parse = <T,>(text: unknown, empty: T): T => { try { return (JSON.parse(String(text ?? '')) as T) ?? empty; } catch { return empty; } };
+    let json = typeof had.json === 'string' ? had.json : '[]', visit = typeof had.visit === 'string' ? had.visit : '';
+    if (s.action === 'price') {
+      const cats = parse<{ name: string; items: { name: string; price: string }[] }[]>(json, []);
+      const item = cats.find((c) => c.name === s.cat)?.items?.find((i) => i.name === s.item);
+      if (!item || item.price !== s.from) throw stale();
+      item.price = s.to;
+      json = JSON.stringify(cats);
+    } else {
+      const v = parse<{ notice?: string; overrides?: SpecialHours[] }>(visit, {}), dates = Array.isArray(v.overrides) ? v.overrides : [];
+      let notice = String(v.notice ?? ''), next = dates;
+      if (s.action === 'notice') { if (notice !== s.from) throw stale(); notice = s.to; }
+      else {
+        if (hoursKey(dates.find((o) => o.date === s.date)) !== hoursKey(s.from)) throw stale();
+        next = [...dates.filter((o) => o.date !== s.date), ...(s.to ? [s.to] : [])].sort((a, b) => a.date.localeCompare(b.date));
+      }
+      visit = notice || next.length ? JSON.stringify({ notice, overrides: next }) : '';
+    }
+    tx.set(target, { json, ...(visit ? { visit } : {}), updatedAt: now });
+    const { id: _id, shop: _shop, shopName: _name, ...what } = s;
+    tx.set(doc(collection(db, 'menus', s.shop, 'changes')), { what: JSON.stringify(what), at: now, uid: auth.currentUser!.uid, undo });
+  });
+}
+// The latest changes made this way at a shop, newest first.
+export async function publishedChanges(shop: string, shopName: string): Promise<Change[]> {
+  const got = await getDocs(query(collection(await at(shop), 'menus', shop, 'changes'), orderBy('at', 'desc'), limit(12)));
+  return got.docs.flatMap((d) => {
+    try { return [{ id: d.id, at: Number(d.data().at), undo: String(d.data().undo ?? ''), s: { ...JSON.parse(d.data().what), id: d.id, shop, shopName } as PublishedSuggestion }]; } catch { return []; }
+  });
+}
 export type Answer = { text: string; names: string[]; used: number; cap: number; suggestions?: Suggestion[] };
 export const askAi = (shop: string, talk: Said[], names: string[]) => ask<Answer>('askAi', { shop, talk, names }, 180_000);
 export type GooglePlace = { id: string; name: string; address: string };

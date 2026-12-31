@@ -108,6 +108,19 @@ service cloud.firestore {
     match /menus/{shop} {
       allow read: if true;
       allow write: if isShop(shop) && (isAdmin() || staffCan(shop, 'prices')) && validMenu();
+      // The history of changes applied from an Ask AI card: who, when, and the value before and
+      // after, so a change can be undone. Lines are only ever added, by the person who made the
+      // change, and never altered or removed.
+      match /changes/{id} {
+        allow read: if isShop(shop) && (isAdmin() || staffCan(shop, 'prices'));
+        allow create: if isShop(shop) && (isAdmin() || staffCan(shop, 'prices'))
+          && request.resource.data.keys().hasOnly(['what', 'at', 'uid', 'undo'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.at is number
+          && request.resource.data.what is string && request.resource.data.what.size() < 1500
+          && request.resource.data.undo is string && request.resource.data.undo.size() < 60;
+        allow update, delete: if false;
+      }
     }
     // Tickets from the first version of the online queue. Nothing new is written here any more
     // (the queue now lives in /boards); what is already stored stays readable by its owner.

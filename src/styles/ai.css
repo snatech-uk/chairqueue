@@ -64,3 +64,9 @@ main.ai .ai__acts .u-hint { margin-inline-start: auto; }
 .ai__places button { display: grid; gap: .1rem; padding: .75rem 1rem; border: 1px solid var(--line2); border-radius: 6px; background: #fff; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .ai__places button:hover { background: var(--s2); }
 .ai__places small { color: var(--muted); }
+
+.ai__hist summary { font: 750 1rem/1.25 var(--display); cursor: pointer; }
+.ai__hist ul { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.ai__hist li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: .6rem; align-items: center; }
+.ai__hist li small { color: var(--muted); }
+@media (max-width: 520px) { .ai__hist li { grid-template-columns: minmax(0, 1fr) auto; } .ai__hist li small:first-child { grid-column: 1 / -1; } }
