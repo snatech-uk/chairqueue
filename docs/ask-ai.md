@@ -62,6 +62,13 @@ has never published its Prices page must do that once first. The card warns when
 edits on this device. Publishing this needs the rules put on every database first
 (`node scripts/project/rules.mjs --account <google account> --write`), then the functions, then the site.
 
+## Weekly summary
+
+`weekly_summary` works out one whole week (Monday to Sunday) against the week before on the server: takings,
+haircuts, average paid haircut, average wait, busiest day and hour, how customers joined, discounts and free
+haircuts. The model only words it. The Ask AI page has a "Give me last week's summary" button. It is asked for,
+not sent: nothing is emailed or pushed, and it counts as one question.
+
 ## What is stored
 
 | Where | What | Who can read it |
