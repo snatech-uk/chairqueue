@@ -137,6 +137,15 @@ const noStaff = Q.boardView({ ...Q.openToday(null, now), staff: {} }, now);
 ok(noStaff.level === 0 && noStaff.chairs.length === 0 && noStaff.minutes === Infinity, 'a shop with no barbers set up shows as not cutting');
 ok(Q.barberLabel({ name: '', chair: 4 }) === 'Barber 4' && Q.barberLabel({ name: 'Ali', chair: 4 }) === 'Ali' && Q.ord(1) === '1st' && Q.ord(2) === '2nd' && Q.ord(3) === '3rd' && Q.ord(11) === '11th' && Q.ord(12) === '12th' && Q.ord(13) === '13th' && Q.ord(101) === '101st', 'names and places read correctly');
 
+{
+  let b = Q.join(Q.openToday(null, now), 'w', now, 5, 'qr');
+  const n = b.t.w.n, id = Object.keys(b.staff)[0];
+  ok(!Q.wasServed(b, n), 'a ticket still waiting is not counted as served');
+  b = Q.cleanBoard(JSON.parse(JSON.stringify(Q.finish(Q.callNext(b, id, now), id, now + 20 * M))));
+  ok(!b.t.w && Q.wasServed(b, n) && !Q.wasServed(b, n + 1) && !Q.wasServed(b, undefined), 'a finished ticket is remembered by its number, and only that one');
+  ok(!Q.wasServed(Q.openToday(b, now + 24 * 60 * M), n), 'the finished numbers are forgotten the next day');
+}
+
 console.log(res.join('\n'));
 console.log(`\n${res.filter((r) => r.startsWith('PASS')).length} of ${res.length} passed`);
 process.exit(res.some((r) => !r.startsWith('PASS')) ? 1 : 0);

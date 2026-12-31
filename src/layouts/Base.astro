@@ -52,6 +52,28 @@ const jsonLd = {
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    {!APP && <script is:inline>
+      // A phone that kept an older copy of this page asks for files the site no longer has, and its
+      // buttons would do nothing. Fetch the page again instead: once, and only if the site answers.
+      (function () {
+        var KEY = 'cq-fresh', busy = false;
+        function fresh() {
+          if (busy) return;
+          busy = true;
+          try { if (Date.now() - Number(sessionStorage.getItem(KEY) || 0) < 300000) return; } catch (e) { return; }
+          fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+            if (!r.ok) { busy = false; return; }
+            sessionStorage.setItem(KEY, String(Date.now()));
+            location.reload();
+          }).catch(function () { busy = false; });
+        }
+        addEventListener('error', function (e) {
+          var t = e.target, at = t && (t.src || t.href);
+          if (at && (t.tagName === 'SCRIPT' || t.tagName === 'LINK') && String(at).indexOf('/_astro/') > 0) fresh();
+        }, true);
+        addEventListener('vite:preloadError', fresh);
+      })();
+    </script>}
     {(noindex || Astro.url.pathname.endsWith('/admin/') || Boolean(design && Astro.url.pathname !== `${base}/`)) && <meta name="robots" content="noindex" />}
     <meta name="theme-color" content={themeColor} />
     <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />

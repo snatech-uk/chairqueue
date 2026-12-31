@@ -111,6 +111,7 @@ export async function loadShops(): Promise<boolean> {
     businesses = names;
     write(KEY, next);
     write(BIZ_KEY, names);
+    if (changed) { paintShops(); document.dispatchEvent(new Event('hb-shops')); } // whoever asked, every part of the page hears of it
     return changed;
   } catch {
     return false;
@@ -126,7 +127,7 @@ export async function shopReady(shop: string): Promise<void> {
 // Called once on every page: paint from the device's copy, then again if the database differs.
 export function startShops() {
   paintShops();
-  loadShops().then((changed) => { if (changed) { paintShops(); document.dispatchEvent(new Event('hb-shops')); } });
+  loadShops();
 }
 // After the super admin saves a change on this device.
 export function rememberShop(id: string, info: ShopInfo) {
@@ -139,6 +140,32 @@ export function rememberShop(id: string, info: ShopInfo) {
 // of the site was built), in the order they were saved, plus the ones built into the site.
 const ON_HOLD = allShops.filter((s) => s.onHold).map((s) => s.id);
 export const knownShopIds = (): string[] => [...new Set([...START.map((s) => s.id), ...Object.keys(saved)])].filter((id) => !ON_HOLD.includes(id));
+
+// A staff screen's own list of shops, kept in step with the live list: the shops built into the page
+// come first, and one added since joins the list as soon as this device hears of it. `added` runs then.
+export function followShops(list: { id: string; name: string }[], added: () => void) {
+  const more = () => knownShopIds().filter((id) => !list.some((s) => s.id === id)).map((id) => list.push({ id, name: shopName(id) })).length > 0;
+  more();
+  document.addEventListener('hb-shops', () => { if (more()) added(); });
+}
+// The shop a link asks for (?shop=), looked up in the live list when this page does not know it.
+// Null when there is no such shop: the page then says so and never opens another shop instead.
+export async function askedShop(): Promise<string | null> {
+  const id = new URLSearchParams(location.search).get('shop') ?? '';
+  if (!id || knownShopIds().includes(id)) return id;
+  await shopReady(id);
+  return knownShopIds().includes(id) ? id : null;
+}
+export function shopNotFound(main: HTMLElement) {
+  const box = document.createElement('section');
+  box.className = 'cq-guard';
+  box.dataset.shopMissing = '';
+  box.setAttribute('role', 'alert');
+  box.innerHTML = '<div class="cq-guard__card"><h1>Shop not found</h1><p>ChairQueue could not find the shop this link is for. Check the link and your internet connection, then try again.</p><div class="cq-guard__acts"><button type="button" class="cq-btn cq-btn--primary">Try again</button></div></div>';
+  box.querySelector('button')!.addEventListener('click', () => location.reload());
+  main.prepend(box);
+  document.body.classList.add('cq-noshop');
+}
 
 // The shops a staff login works at: its own shop, or every shop of its business when it is the
 // shop owner, a co-admin, or was given all branches.

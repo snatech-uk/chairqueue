@@ -31,6 +31,8 @@ export function openTool(root: HTMLElement, feature: Extra, o: { allShops: boole
     const shops = every ? knownShopIds() : shopsWith(x, feature);
     if (!shops.length) { only(`<p><strong>${esc(x.kind === 'super' ? 'No shop has this switched on yet.' : 'This is not switched on for your shop.')}</strong> ${esc(x.kind === 'super' ? 'Switch it on under Shops, “Features, offers and details”.' : o.off)}</p>`); return; }
     const asked = new URLSearchParams(location.search).get('shop') ?? '';
+    // A shop that does not exist is said to be missing; another shop is never opened in its place.
+    if (asked && every && !shops.includes(asked)) { only('<p><strong>Shop not found.</strong> ChairQueue could not find the shop this link is for. Check the link and try again.</p>'); return; }
     pick.innerHTML = `${every ? '<option value="">All shops</option>' : ''}${shops.map((id) => `<option value="${esc(id)}">${esc(shopName(id))}</option>`).join('')}`;
     // The super admin's Ask AI starts on every shop; otherwise the shop in the address, or their own.
     pick.value = shops.includes(asked) ? asked : every ? '' : shops.includes(x.shop) ? x.shop : shops[0];

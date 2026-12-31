@@ -23,7 +23,9 @@ export type Board = {
   staff: Record<string, Barber>;
   t: Record<string, Ticket>;
   avg: number;      // the shop's usual minutes per cut
-  obs: { m: number; k: number }; // minutes and number of cuts actually timed today
+  // Minutes and number of cuts actually timed today, and `fin`: the ticket numbers finished in a
+  // chair today, so a customer who opens their ticket afterwards is thanked, not told it lapsed.
+  obs: { m: number; k: number; fin?: number[] };
   done: number;     // cuts finished today
   mode: LiveMode;
   note: string;
@@ -37,6 +39,7 @@ export const ETA_MAX = 180;      // the furthest away (in minutes) an online cus
 export const MAX_LINE = 40;       // most places a shop's queue can hold
 export const CALLING_MS = 90_000; // how long a newly called number shows as "calling"
 const MIN = 60_000;
+const FIN_MAX = 300;       // finished ticket numbers kept for the day
 
 export class QueueError extends Error {
   code: string;
@@ -93,7 +96,7 @@ export function cleanBoard(raw: unknown): Board {
     seq: int(r.seq, 0, 9999, 0),
     staff, t,
     avg: int(r.avg, 5, 90, 20),
-    obs: { m: int(o.m, 0, 99999, 0), k: int(o.k, 0, 999, 0) },
+    obs: { m: int(o.m, 0, 99999, 0), k: int(o.k, 0, 999, 0), ...(Array.isArray(o.fin) && o.fin.length ? { fin: o.fin.slice(-FIN_MAX).map((n) => int(n, 1, 9999, 1)) } : {}) },
     done: int(r.done, 0, 9999, 0),
     mode: MODES.includes(r.mode as LiveMode) ? r.mode as LiveMode : 'auto',
     note: typeof r.note === 'string' ? r.note.slice(0, 120) : '',
@@ -222,6 +225,9 @@ export function agoText(updatedAt: number, now: number): string {
   return h < 24 ? `Updated ${h} hour${h > 1 ? 's' : ''} ago` : 'Not updated today, call to check';
 }
 
+// Whether this ticket number was finished in a chair today.
+export const wasServed = (b: Board, n: number | undefined) => n !== undefined && Boolean(b.obs.fin?.includes(n));
+
 // ---------- changing a board (every function returns a new board) ----------
 const copy = (b: Board): Board => ({ ...b, staff: { ...b.staff }, t: { ...b.t }, obs: { ...b.obs } });
 const touch = (b: Board, now: number): Board => { b.updatedAt = Math.max(now, b.updatedAt + 1); return b; };
@@ -317,7 +323,8 @@ export function finish(b: Board, barberId: string, now: number): Board {
   n.done = b.done + 1;
   n.staff[barberId] = { ...b.staff[barberId], done: b.staff[barberId].done + 1 };
   const mins = Math.round((now - (cur[1].ct ?? now)) / MIN);
-  if (mins >= 3 && mins <= 90) n.obs = { m: b.obs.m + mins, k: b.obs.k + 1 }; // ignore forgotten taps
+  if (mins >= 3 && mins <= 90) n.obs = { ...n.obs, m: b.obs.m + mins, k: b.obs.k + 1 }; // ignore forgotten taps
+  n.obs.fin = [...(b.obs.fin ?? []), cur[1].n].slice(-FIN_MAX);
   if (n.call?.n === cur[1].n) n.call = null;
   return touch(n, now);
 }

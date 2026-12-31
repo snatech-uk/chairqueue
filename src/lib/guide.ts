@@ -11,7 +11,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 export type Who = 'owner' | 'admin' | 'barber' | 'desk';
 const isTeam = (w: Who) => w === 'barber' || w === 'desk';
 export const guideUrl = (w: Who, abs = false) => `${abs ? siteOrigin() : ''}${base}/how-it-works/shop/${isTeam(w) ? '?for=barber' : ''}`;
-export const signInUrl = (w: Who, abs = false) => `${abs ? siteOrigin() : ''}${base}/${w === 'owner' || w === 'admin' ? 'admin/live/' : 'barber/'}`;
+// The screen a login opens on: the first one its access allows, so an invite never leads to a page
+// that refuses the person it was sent to.
+export function homePath(l: { role: string; perms: string[] }): string {
+  const may = (p: string) => l.role === 'admin' || l.role === 'coadmin' || l.perms.includes(p);
+  return may('queue') ? 'admin/live/' : may('chair') ? 'barber/' : may('reports') ? 'admin/reports/' : may('team') || may('settings') ? 'admin/live/' : may('prices') ? 'admin/' : 'account/';
+}
+export type InviteKind = 'admin' | 'coadmin' | 'barber' | 'desk' | 'staff';
+export const inviteKind = (l: { role: string }): InviteKind => (['admin', 'coadmin', 'barber', 'desk'].includes(l.role) ? l.role as InviteKind : 'staff');
 
 
 // One quiet line on every staff screen (the big card made the screens look busy).
@@ -63,20 +70,22 @@ export function mountGuide(): void {
 }
 
 // The message the owner sends to someone they have just given a login.
-export function inviteText(o: { name: string; email: string; who: Who; shop: string; setLink: boolean }): string {
-  const what = o.who === 'admin' ? `a shop owner login for ${o.shop}` : o.who === 'barber' ? `a barber login at ${o.shop}` : `a front desk login at ${o.shop}`;
+// `setLink`: they have just been emailed a link to choose their password. Later it is not known
+// whether they were emailed or told one, so the message covers both.
+export function inviteText(o: { name: string; email: string; who: InviteKind; home: string; shop: string; setLink: boolean }): string {
+  const what = { admin: `a shop owner login for ${o.shop}`, coadmin: `a co-admin login for ${o.shop}`, barber: `a barber login at ${o.shop}`, desk: `a front desk login at ${o.shop}`, staff: `a staff login at ${o.shop}` }[o.who];
   return [
     `Hi ${o.name},`,
     '',
     `You now have ${what} on ChairQueue, our walk-in queue.`,
     '',
-    `1. Sign in here: ${signInUrl(o.who, true)}`,
+    `1. Sign in here: ${siteOrigin()}${base}/${o.home}`,
     `   Your email: ${o.email}`,
     o.setLink
-      ? '   Your password: we have emailed you a link to choose your own. If you cannot find it, tap “Forgot password” on the sign-in page.'
-      : '   Your password: the one I gave you. To choose your own, tap “Forgot password” on the sign-in page.',
+      ? '   Your password: ChairQueue has emailed you a link to choose your own. The email comes from an address ending firebaseapp.com (Google’s sign-in service, which ChairQueue uses) and is about your ChairQueue password. It is from us and safe to open. If you cannot find it, look in your junk folder or tap “Forgot password” on the sign-in page.'
+      : '   Your password: the one you chose or were given. If you do not have one, or want to change it, tap “Forgot password” on the sign-in page and we will email you a link.',
     '',
-    `2. See how it works, in short sections: ${guideUrl(o.who, true)}`,
+    `2. See how it works, in short sections: ${guideUrl(o.who === 'admin' || o.who === 'coadmin' ? 'admin' : 'desk', true)}`,
     ...(o.who === 'admin' ? ['', `3. Read and sign your ChairQueue partner agreement: ${siteOrigin()}${base}/agreement/`] : []),
     '',
     'Any questions, just ask.',

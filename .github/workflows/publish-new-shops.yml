@@ -51,6 +51,7 @@ jobs:
           npm ci --no-audit --no-fund
           npx astro build
           cp /tmp/shops.txt dist/cq-shops.txt
+          node scripts/keep-old-files.mjs
           git config user.name "ChairQueue publisher"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           npx gh-pages -d dist --dotfiles --nojekyll -m "Publish: the list of shops changed" \

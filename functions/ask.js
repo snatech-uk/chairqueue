@@ -8,11 +8,12 @@
 import { onCall } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions/v2';
 import { caller, stop, switchedOn } from './callers.js';
-import { CORS, ownerDb } from './databases.js';
+import { CORS, main, ownerDb } from './databases.js';
 import { AI_KEY, AI_ON, askClaude, reserve, settle, usageOf } from './claude.js';
 import { Names, redact } from './private.js';
 import { boardView, cleanBoard, londonDay } from './queue/board.js';
-import { addDays, cleanRules, cleanSale, money, summarize } from './queue/sales.js';
+import { addDays, cleanRules, cleanSale, menuPrices, money, summarize } from './queue/sales.js';
+import { menu as builtIn } from './queue/menu.js';
 import { staffGroups } from './queue/guides.js';
 
 const MAX_DAYS = 190;       // the longest period one look-up can cover
@@ -193,6 +194,15 @@ export function lookups(who, reach, names, now) {
     }));
     return { picked, sales, rules };
   };
+  // The list a shop charges by, found the way the website finds it (src/lib/menu.ts): its business's
+  // shared list, its own, or the one new shops start from. A sale of several services is split by it.
+  const catsOf = (d) => { try { const c = JSON.parse(d?.json ?? '[]'); return Array.isArray(c) && c.length ? c : null; } catch { return null; } };
+  const pricesIn = async (picked) => Object.fromEntries(await Promise.all(picked.map(async (id) => {
+    const { biz } = reach[id];
+    const [own, business] = await Promise.all([read(id, `menus/${id}`), read(id, `businesses/${biz}`)]);
+    const shared = business?.prices === 'shared' ? await read(id, `bizMenus/${biz}`) : null;
+    return [id, menuPrices(catsOf(shared) ?? catsOf(own) ?? catsOf((await main().doc('site/template').get()).data()) ?? builtIn)];
+  })));
   // What splits a period's figures into rows, and what each row is called.
   const splits = {
     day: [(s) => s.day, (k) => ({ day: k, weekday: WEEKDAYS[weekday(k)] })],
@@ -215,7 +225,7 @@ export function lookups(who, reach, names, now) {
     }),
     async takings({ from, to, shop, group_by: by }) {
       const { picked, sales, rules } = await salesIn(from, to, shop);
-      const all = summarize(sales, rules);
+      const all = summarize(sales, rules, by === 'service' ? await pricesIn(picked) : {});
       const out = { from, to, shops: picked.map(nameOf), total: figures(all.all), no_charge_cuts: all.free, cancelled_sales_left_out: all.voided };
       if (!all.all.count) return { ...out, note: 'No sales are recorded in this period.' };
       if (by === 'service') return { ...out, rows: all.byService.slice(0, 60).map((s) => ({ service: s.name, times: s.count, takings: money(s.total) })) };

@@ -22,7 +22,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
       <div class="u-super" data-body hidden>
         <details class="u-panel u-sshop u-sshop--new" data-new-biz>
-          <summary><h2>Add a new business</h2><span class="u-btn u-btn--sm" aria-hidden="true">Open</span></summary>
+          <summary><h2>Add a new business</h2><span class="u-btn u-btn--sm" aria-hidden="true"><span class="u-when-shut">Open</span><span class="u-when-open">Close</span></span></summary>
           <p class="u-hint">A business is one shop owner’s company. It can have one shop or many. Everything it has (prices, team, takings, customers who visited it) is sealed off from every other business. Add the business first, then add its shops.</p>
           <form class="u-join__form" data-add-biz novalidate>
             <label class="u-field">Business name <input class="u-input" name="name" maxlength="60" required placeholder="e.g. Kings Barbers Ltd" /></label>
@@ -34,7 +34,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
           </form>
         </details>
         <details class="u-panel u-sshop u-sshop--new" data-new-shop>
-          <summary><h2>Add a new shop</h2><span class="u-btn u-btn--sm" aria-hidden="true">Open</span></summary>
+          <summary><h2>Add a new shop</h2><span class="u-btn u-btn--sm" aria-hidden="true"><span class="u-when-shut">Open</span><span class="u-when-open">Close</span></span></summary>
           <p class="u-hint">Step 1 of getting a new partner on ChairQueue (after adding their business). Add the shop here; it starts as “being set up”, so customers cannot join it yet. Then send its owner the partner agreement. Once they have signed and you have countersigned, make them the shop owner here, choose the shop’s features and offers, and make it live. The shop owner then adds their own barbers.</p>
           <form class="u-join__form" data-add-shop novalidate>
             <label class="u-field">Business it belongs to <select class="u-input" name="biz" data-biz-pick required><option value="">Choose a business</option></select></label>
@@ -45,6 +45,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
             <label class="u-field">Address <input class="u-input" name="place" maxlength="160" /></label>
             <label class="u-field">Phone <input class="u-input" name="phone" type="tel" maxlength="24" /></label>
             <label class="u-field">Opening hours <input class="u-input" name="hours" maxlength="200" placeholder="e.g. Mon to Sat 9am to 6pm, Sun 10am to 4pm" /></label>
+            <label class="u-field">Position on the map <input class="u-input" name="geo" maxlength="40" inputmode="text" placeholder="e.g. 52.53255, -0.27697" /></label>
+            <p class="u-hint">Needed for customers to check in with “I’m here”. In Google Maps, press and hold on the shop (or right-click on a computer) and copy the two numbers. You can leave it empty and add it later under “Features, offers and details”: until then customers check in with the door code.</p>
             <p class="u-msg" data-add-msg role="status" hidden></p>
             <button type="submit" class="u-btn u-btn--primary">Add this shop</button>
           </form>
@@ -118,6 +120,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       const el = box.firstElementChild as HTMLElement;
       el.dataset.unbuilt = '1';
       cards.append(el);
+      const va = $<HTMLSelectElement>('[data-va-shop]');
+      if (![...va.options].some((o) => o.value === id)) va.add(new Option(shopInfo(id).name, id));
       ids.push(id);
       paintShops(el);
       onNewCard(id);
@@ -139,6 +143,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       vals.reviews = i.reviews ? '1' : '0';
       vals.queue = i.queue ? '1' : '0';
       vals.status = i.status;
+      $('[data-no-geo]', c).hidden = Boolean(i.geo);
       trackerOf(id, form).load(vals); // kept as typed while there are unpublished changes
       const chip = $('[data-status-chip]', c);
       chip.hidden = i.status === 'live';
@@ -363,9 +368,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       const id = vaShop.value;
       const name = shopInfo(id).name;
       const team = staff.filter((x) => x.shop === id);
-      const chairs = Object.entries(boards[id]?.staff ?? {}).map(([b, x]) => ({ b, name: (x as { name?: string }).name || 'Barber' }));
+      const chairs = Object.entries(boards[id]?.staff ?? {}).map(([b, x]) => ({ b, name: (x as { name?: string }).name || `Barber on chair ${(x as { chair?: number }).chair ?? '?'}` }));
       choices = [
-        { label: 'A customer', hint: 'Finding shops, joining a queue, their account and loyalty cards', view: { kind: 'customer' } },
+        // A shop added since the last site update has no customer page to show yet.
+        ...(card(id)?.dataset.unbuilt ? [] : [{ label: 'A customer', hint: 'Finding shops, joining a queue, their account and loyalty cards', view: { kind: 'customer' as const } }]),
         { label: 'Shop owner', hint: `Everything at ${name}: queue, team, settings, prices, takings`, view: { kind: 'staff', staff: api.roleAt(id, 'admin', 'Shop owner'), label: `Shop owner · ${name}` } },
         { label: 'Front desk', hint: 'The queue desk and queue settings', view: { kind: 'staff', staff: api.roleAt(id, 'desk', 'Front desk'), label: `Front desk · ${name}` } },
         ...chairs.map((c) => ({ label: `Barber: ${c.name}`, hint: 'Their own chair on the barber panel', view: { kind: 'staff' as const, staff: api.roleAt(id, 'barber', c.name, c.b), label: `${c.name} (barber) · ${name}` } })),
@@ -447,6 +453,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       } catch (err) { tell(api.denied(err) ? 'Only the super admin can change a business.' : 'Could not save. Check the connection and try again.'); }
     });
 
+    // "52.53255, -0.27697", as Google Maps copies it.
+    const mapPlace = (t: string): [number, number] | null => {
+      const at = t.split(/[,\s]+/).filter(Boolean).map(Number);
+      return at.length === 2 && at.every(Number.isFinite) && Math.abs(at[0]) <= 90 && Math.abs(at[1]) <= 180 ? [at[0], at[1]] : null;
+    };
+    const GEO_HELP = 'The position on the map is two numbers with a comma, for example 52.53255, -0.27697.';
+
     // ---------- adding a shop ----------
     const addForm = $<HTMLFormElement>('[data-add-shop]');
     const addMsg = $('[data-add-msg]');
@@ -472,9 +485,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       if (!g('name')) return tell('The shop needs a name.');
       if (id.length < 3 || id.length > 30 || !api.SHOP_ID.test(id)) return tell('The web address needs 3 to 30 lower-case letters, numbers and dashes, such as kings-orton.');
       if (ids.includes(id) || knownShopIds().includes(id)) return tell('There is already a shop with that web address. Pick another.');
+      const geo = mapPlace(g('geo'));
+      if (g('geo') && !geo) return tell(GEO_HELP);
       tell('Adding…');
       try {
-        const d = { name: g('name'), area: g('area'), place: g('place'), phone: g('phone'), hours: g('hours') };
+        const d = { name: g('name'), area: g('area'), place: g('place'), phone: g('phone'), hours: g('hours'), geo };
         await api.createShop(id, d, biz);
         // The new shop gets its own copy of the default price list, which it then changes as it likes.
         await api.saveShopMenu(id, (await fetchTemplate()).menu).catch(() => { /* it shows the template until it publishes its own */ });
@@ -518,13 +533,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       const str = (k: string) => String(f.get(k) ?? '').trim();
       const num = (k: string) => Math.round(Number(f.get(k) ?? 0)) || 0;
       const st = str('status');
-      // "52.53255, -0.27697", as Google Maps copies it.
-      const at = str('geo').split(/[,\s]+/).filter(Boolean).map(Number);
-      const geo = at.length === 2 && at.every(Number.isFinite) && Math.abs(at[0]) <= 90 && Math.abs(at[1]) <= 180 ? [at[0], at[1]] as [number, number] : null;
+      const geo = mapPlace(str('geo'));
       const d = { name: str('name'), area: str('area'), place: str('place'), phone: str('phone'), hours: str('hours'), directionsUrl: str('directionsUrl'), website: str('website'), geo, offer: num('offer'), tryOn: num('tryOn'), tryCap: num('tryCap'), askAi: num('askAi') ? 1 : 0, askCap: num('askCap'), reviews: num('reviews') ? 1 : 0, loyalty: num('loyalty'), queue: num('queue') ? 1 : 0, status: (st === 'setup' || st === 'paused' ? st : 'live') as ShopInfo['status'] };
       if (!d.name) return 'The shop needs a name.';
       if (d.directionsUrl && !/^https:\/\//.test(d.directionsUrl)) return 'The map link must start with https://';
-      if (str('geo') && !geo) return 'The position on the map is two numbers with a comma, for example 52.53255, -0.27697.';
+      if (str('geo') && !geo) return GEO_HELP;
       if (d.website && !/^https:\/\//.test(d.website)) return 'The website must start with https://';
       if (d.offer < 0 || d.offer > 50) return 'The member discount must be between 0 and 50 percent.';
       if (d.loyalty !== 0 && (d.loyalty < 2 || d.loyalty > 20)) return 'The loyalty card needs between 2 and 20 haircuts, or 0 for none.';
@@ -548,6 +561,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   .u-sshop--new summary::-webkit-details-marker { display: none; }
   .u-sshop--new summary h2 { font: 800 1.25rem/1.1 var(--display); letter-spacing: -.02em; }
   .u-sshop--new[open] summary { margin-bottom: .6rem; }
+  .u-sshop--new[open] .u-when-shut, .u-sshop--new:not([open]) .u-when-open { display: none; }
   .u-sshop__id { display: flex; align-items: center; gap: .3rem; }
   .u-sshop__id span { color: var(--muted); font-size: .9rem; white-space: nowrap; }
   .u-sshop__chips { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }

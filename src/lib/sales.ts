@@ -131,8 +131,38 @@ export type Row = { key: string; label: string; count: number; total: number; ca
 export type Report = { all: Row; byBarber: Row[]; byDay: Row[]; byService: { name: string; count: number; total: number }[]; voided: number; free: number };
 const row = (key: string, label: string): Row => ({ key, label, count: 0, total: 0, cash: 0, online: 0, barber: 0, shop: 0, wait: 0, mins: 0, pct: null });
 
+// Each shop's price list, as pence by service name: how a sale of several services is split.
+export type Prices = Record<string, Record<string, number>>;
+export const pricesOf = (list: { name: string; price: number }[]): Record<string, number> => Object.fromEntries(list.map((x) => [x.name, x.price]));
+// The same from a price list as it is published: categories of items, with prices as text.
+export const menuPrices = (cats: { items?: { name?: unknown; price?: unknown }[] }[]): Record<string, number> => pricesOf(cats.flatMap((c) => (c?.items ?? []).map((i) => ({ name: String(i?.name ?? '').trim(), price: penceOf(i?.price) }))).filter((x) => x.name));
+// What each service in a sale came to, in pence, always adding up to the price paid. A sale keeps
+// one price for everything, so it is shared out by the shop's price list: a discount or a price
+// typed by hand is spread in proportion, and a free haircut comes off the dearest. A service no longer
+// on the list gets what is left. With no list to go by, the parts are equal.
+export function splitSale(s: Pick<Sale, 'svc' | 'price' | 'disc' | 'free'>, list: Record<string, number> = {}): { name: string; price: number }[] {
+  const names = s.svc.split(' + ');
+  const known = names.map((n) => (Object.hasOwn(list, n) ? list[n] : null));
+  const off = 1 - (s.disc ?? 0) / 100;
+  const sum = known.reduce<number>((a, x) => a + (x ?? 0) * off, 0), missing = known.filter((x) => x === null).length;
+  let weights = names.map(() => 1);
+  if (!missing && sum > 0) {
+    weights = known.map((x) => x!);
+    if (s.free && names.length > 1) weights[weights.indexOf(Math.max(...weights))] = 0;
+  } else if (missing && missing < names.length && sum < s.price) weights = known.map((x) => (x === null ? (s.price - sum) / missing : x * off));
+  const all = weights.reduce((a, x) => a + x, 0) || 1;
+  let given = 0, soFar = 0;
+  return names.map((name, i) => {
+    soFar += weights[i];
+    const upTo = i === names.length - 1 ? s.price : Math.round(s.price * soFar / all);
+    const price = upTo - given;
+    given = upTo;
+    return { name, price };
+  });
+}
+
 // Adds up a list of sales. `rules` holds each shop's percentages. Cancelled sales are left out.
-export function summarize(sales: Sale[], rules: Record<string, PayRules>): Report {
+export function summarize(sales: Sale[], rules: Record<string, PayRules>, prices: Prices = {}): Report {
   const all = row('all', 'All');
   const barbers = new Map<string, Row>(), days = new Map<string, Row>(), services = new Map<string, { name: string; count: number; total: number }>();
   const seen = new Map<string, Set<number | null>>();
@@ -151,10 +181,10 @@ export function summarize(sales: Sale[], rules: Record<string, PayRules>): Repor
       r.count++; r.total += s.price; r.barber += share; r.shop += s.price - share; r.wait += s.wait; r.mins += s.mins;
       if (s.pay === 'cash') r.cash += s.price; else if (s.pay === 'online') r.online += s.price;
     }
-    for (const name of s.svc.split(' + ')) {
+    for (const { name, price } of splitSale(s, prices[s.shop])) {
       const x = services.get(name) ?? { name, count: 0, total: 0 };
       x.count++;
-      x.total += Math.round(s.price / s.svc.split(' + ').length);
+      x.total += price;
       services.set(name, x);
     }
   }

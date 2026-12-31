@@ -7,6 +7,7 @@ export const ETA_MAX = 180;
 export const MAX_LINE = 40;
 export const CALLING_MS = 90_000;
 const MIN = 60_000;
+const FIN_MAX = 300;
 export class QueueError extends Error {
     code;
     constructor(code){
@@ -142,7 +143,10 @@ export function cleanBoard(raw) {
         avg: int(r.avg, 5, 90, 20),
         obs: {
             m: int(o.m, 0, 99999, 0),
-            k: int(o.k, 0, 999, 0)
+            k: int(o.k, 0, 999, 0),
+            ...Array.isArray(o.fin) && o.fin.length ? {
+                fin: o.fin.slice(-FIN_MAX).map((n)=>int(n, 1, 9999, 1))
+            } : {}
         },
         done: int(r.done, 0, 9999, 0),
         mode: MODES.includes(r.mode) ? r.mode : 'auto',
@@ -315,6 +319,7 @@ export function agoText(updatedAt, now) {
     const h = Math.round(m / 60);
     return h < 24 ? `Updated ${h} hour${h > 1 ? 's' : ''} ago` : 'Not updated today, call to check';
 }
+export const wasServed = (b, n)=>n !== undefined && Boolean(b.obs.fin?.includes(n));
 const copy = (b)=>({
         ...b,
         staff: {
@@ -466,9 +471,14 @@ export function finish(b, barberId, now) {
     };
     const mins = Math.round((now - (cur[1].ct ?? now)) / MIN);
     if (mins >= 3 && mins <= 90) n.obs = {
+        ...n.obs,
         m: b.obs.m + mins,
         k: b.obs.k + 1
     };
+    n.obs.fin = [
+        ...b.obs.fin ?? [],
+        cur[1].n
+    ].slice(-FIN_MAX);
     if (n.call?.n === cur[1].n) n.call = null;
     return touch(n, now);
 }
