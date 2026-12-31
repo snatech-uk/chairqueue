@@ -55,7 +55,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>ChairQueue uses the camera to read the code on the barber shop’s door, and to take a photo if you choose to try a haircut on yourself.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>ChairQueue uses your location to check you in when you reach the barber shop and to list the nearest shops first. It stays on your phone.</string>
+	<string>ChairQueue uses your location to check you in when you reach the barber shop and to list the nearest shops first. If you ask for your travel time, it is used once for that and not kept.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Shop staff can use Face ID to keep their shop’s screens locked on this phone.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

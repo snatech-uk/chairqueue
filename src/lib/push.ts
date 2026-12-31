@@ -5,7 +5,8 @@
 import { APP } from './app';
 import { londonDay } from './board';
 import { read, write } from './store';
-import { cleanLead, LEAD_DEFAULT } from './alerts';
+import { cleanLead, LEAD_DEFAULT, tripOf, type Trip } from './alerts';
+import type { By, Travel } from './travel';
 
 // The public half of the key the server signs alerts with (the private half is a server secret).
 export const VAPID_PUBLIC = 'BBH2f6ZZcayjKr1N15yGt3pTbzWcrS54lFFFHFs0-t9gwV717dmkzeRTus8nodybwenOmr-5Ujz7AqlfVLxVpbs';
@@ -74,6 +75,22 @@ export async function setAlertLead(shop: string, id: string, mins: number): Prom
   return lead;
 }
 
+// The customer's journey to the shop, for today's ticket: how long by car and on foot, and which
+// they picked. Kept on this phone until the ticket closes. Where they were is not kept anywhere.
+const TRIP_KEY = 'cq-trip-v1';
+export type MyTrip = Travel & { shop: string; day: string; by: By; at: number };
+export function myTrip(shop: string): MyTrip | null {
+  const t = read<MyTrip>(TRIP_KEY);
+  return t && t.shop === shop && t.day === londonDay(Date.now()) && t.car && t.walk ? t : null;
+}
+export const tripNow = (shop: string): Trip | null => { const t = myTrip(shop); return t ? tripOf(t[t.by].mins, t.by) : null; };
+export const forgetTrip = () => write(TRIP_KEY, null);
+export async function setTrip(shop: string, id: string, t: Travel, by: By): Promise<void> {
+  write(TRIP_KEY, { ...t, shop, by, day: londonDay(Date.now()), at: Date.now() });
+  if (alertsOn(shop, id)) { const cloud = await import('./cloud'); await cloud.setAlertTrip(shop, tripNow(shop)); }
+}
+const tripPart = (shop: string) => { const t = tripNow(shop); return t ? { go: t.mins, by: t.by } : {}; };
+
 // Asks the phone for permission, then gives the shop's queue this phone's alert address.
 export async function turnOnAlerts(shop: string, id: string, shopName: string): Promise<'on' | 'blocked' | 'failed'> {
   if (alertSupport() !== 'yes') return 'failed';
@@ -85,7 +102,7 @@ export async function turnOnAlerts(shop: string, id: string, shopName: string): 
       if (!fcm) return 'blocked';
       const now = Date.now();
       const { saveAlert } = await import('./cloud');
-      await saveAlert(shop, { fcm, day: londonDay(now), at: now, name: shopName.slice(0, 60), page: location.pathname.slice(0, 160), lead: alertLead() });
+      await saveAlert(shop, { fcm, ...(n.platform() === 'android' ? { card: true as const } : {}), ...tripPart(shop), day: londonDay(now), at: now, name: shopName.slice(0, 60), page: location.pathname.slice(0, 160), lead: alertLead() });
       write(ALERTS_KEY, { shop, id, day: londonDay(now) });
       return 'on';
     } catch { return 'failed'; }
@@ -99,7 +116,7 @@ export async function turnOnAlerts(shop: string, id: string, shopName: string): 
     if (!j.endpoint || !j.keys?.p256dh || !j.keys?.auth) return 'failed';
     const now = Date.now();
     const { saveAlert } = await import('./cloud');
-    await saveAlert(shop, { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, day: londonDay(now), at: now, name: shopName.slice(0, 60), page: location.pathname.slice(0, 160), lead: alertLead() });
+    await saveAlert(shop, { ...tripPart(shop), endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, day: londonDay(now), at: now, name: shopName.slice(0, 60), page: location.pathname.slice(0, 160), lead: alertLead() });
     write(ALERTS_KEY, { shop, id, day: londonDay(now) });
     return 'on';
   } catch {

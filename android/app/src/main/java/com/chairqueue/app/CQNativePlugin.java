@@ -33,7 +33,7 @@ import org.json.JSONObject;
 
 /**
  * ChairQueue's own Android features, called from src/lib/native.ts: the tab bar, the fingerprint or
- * face lock for staff, and the phone's settings for the app.
+ * face lock for staff, the queue place on the lock screen, and the phone's settings for the app.
  */
 @CapacitorPlugin(name = "CQNative")
 public class CQNativePlugin extends Plugin {
@@ -206,6 +206,19 @@ public class CQNativePlugin extends Plugin {
             });
     }
 
+    // ---------- the queue place on the lock screen ----------
+
+    @PluginMethod
+    public void live(PluginCall call) {
+        answer(call, "on", LiveCard.show(getContext(), call.getData(), call.getString("shop", ""), call.getString("url", "")));
+    }
+
+    @PluginMethod
+    public void endLive(PluginCall call) {
+        LiveCard.end(getContext());
+        call.resolve();
+    }
+
     // ---------- iPhone only: nothing to do here ----------
 
     @PluginMethod
@@ -215,16 +228,6 @@ public class CQNativePlugin extends Plugin {
 
     @PluginMethod
     public void stopArrival(PluginCall call) {
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void live(PluginCall call) {
-        answer(call, "on", false);
-    }
-
-    @PluginMethod
-    public void endLive(PluginCall call) {
         call.resolve();
     }
 

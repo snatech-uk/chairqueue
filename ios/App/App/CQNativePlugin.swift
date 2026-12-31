@@ -166,7 +166,7 @@ class CQNativePlugin: CAPPlugin, CAPBridgedPlugin, UITabBarDelegate, Notificatio
         guard #available(iOS 16.2, *), ActivityAuthorizationInfo().areActivitiesEnabled else { return call.resolve(["on": false]) }
         let state = QueuePlace.ContentState(
             headline: call.getString("headline") ?? "", detail: call.getString("detail") ?? "", ahead: call.getInt("ahead") ?? 0,
-            turnAt: call.getDouble("turnAt") ?? 0, stage: call.getString("stage") ?? "waiting"
+            turnAt: call.getDouble("turnAt") ?? 0, leaveAt: call.getDouble("leaveAt") ?? 0, step: call.getInt("step") ?? 1, stage: call.getString("stage") ?? "waiting"
         )
         let shop = call.getString("shop") ?? "", number = call.getInt("number") ?? 0
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(1800))

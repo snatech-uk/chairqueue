@@ -35,7 +35,7 @@ jobs:
       - run: npm run app:build && npx cap sync android
       - name: Build
         working-directory: android
-        run: ./gradlew assembleDebug bundleRelease --console=plain
+        run: ./gradlew assembleDebug assembleDebugAndroidTest bundleRelease --console=plain
       - name: Let the emulator use the machine's own virtualisation
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -44,7 +44,7 @@ jobs:
       - name: Open it on an Android phone
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_7

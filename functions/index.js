@@ -12,6 +12,7 @@ import { validChoice, promptFor, TURN_PROMPT } from './styles.js';
 
 initializeApp();
 export { queueMoved, turnAlertsTick } from './turn-alerts.js';
+export { travelTime } from './travel.js';
 export { addBusiness, makeOwner, syncLogin, tidyLogins } from './owners.js';
 export { reviewQueue } from './review.js';
 export { walletApple, walletApplePasses, walletGoogle } from './wallet.js';

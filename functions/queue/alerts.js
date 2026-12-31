@@ -1,5 +1,6 @@
 // Made by scripts/functions-lib.mjs from src/lib/alerts.ts. Do not edit: change the .ts file.
 import { clockText, ord, placeOf, GRACE_MIN } from './board.js';
+import { byText, tripText } from './travel.js';
 const MIN = 60_000;
 const STEPS = [
     'm20',
@@ -19,11 +20,33 @@ const STAGES = [
     ...STEPS,
     'later',
     'late',
-    'stopped'
+    'stopped',
+    'go'
 ];
 export const cleanSent = (raw)=>Array.isArray(raw) ? raw.filter((s)=>STAGES.includes(s)) : [];
 const about = (mins)=>mins < 10 ? Math.max(1, Math.round(mins)) : Math.round(mins / 5) * 5;
-export function planAlert(b, id, now, sentRaw, shopName, leadRaw) {
+export const tripOf = (go, by)=>{
+    const n = Math.round(Number(go));
+    return Number.isFinite(n) && n >= 1 && n <= LEAD_MAX && (by === 'car' || by === 'walk') ? {
+        mins: n,
+        by
+    } : null;
+};
+export const EARLY_MIN = 5;
+export function setOff(b, id, now, trip) {
+    const k = b.t[id];
+    if (!trip || k?.s !== 'way') return null;
+    const place = placeOf(b, id, now);
+    if (!place) return null;
+    const due = k.at + k.eta * MIN;
+    const by = place.mins >= 0 ? Math.min(place.at - EARLY_MIN * MIN, due) : due;
+    return {
+        by,
+        leave: by - trip.mins * MIN
+    };
+}
+const journey = (t)=>`about ${tripText(t.mins)} ${byText(t.by)}`;
+export function planAlert(b, id, now, sentRaw, shopName, leadRaw, trip = null) {
     const sent = cleanSent(sentRaw);
     const lead = cleanLead(leadRaw), second = secondAt(lead);
     const LIMIT = {
@@ -96,6 +119,27 @@ export function planAlert(b, id, now, sentRaw, shopName, leadRaw) {
             ]
         };
     }
+    const off = setOff(b, id, now, trip);
+    if (trip && off && now >= off.leave && !back.includes('go')) {
+        const passed = STEPS.filter((s)=>{
+            const l = LIMIT[s];
+            return l !== undefined && mins >= 0 && mins <= l;
+        });
+        return {
+            send: {
+                stage: 'go',
+                title: `Time to set off for ${shop}`,
+                body: `Number ${k.n}: it’s ${journey(trip)}. ${mins < 0 ? 'Your place is held' : `Your turn is around ${clockText(at)}, and your place is held`} until ${clockText(due + GRACE_MIN * MIN)}. Tap “I’m here” when you arrive.`
+            },
+            sent: [
+                ...new Set([
+                    ...back,
+                    ...passed,
+                    'go'
+                ])
+            ]
+        };
+    }
     const stage = ahead === 0 && !onWay && mins >= 0 && mins <= 5 ? 'next' : second && mins >= 0 && mins <= second ? 'm10' : mins >= 0 && mins <= lead ? 'm20' : null;
     const lastTop = Math.max(-1, ...back.map((s)=>STEPS.indexOf(s)));
     const promised = lastTop >= 0 ? LIMIT[STEPS[lastTop]] : undefined;
@@ -106,7 +150,7 @@ export function planAlert(b, id, now, sentRaw, shopName, leadRaw) {
                 title: `Your wait at ${shop} has changed`,
                 body: `Number ${k.n}: it’s now about ${about(mins)} minutes, around ${clockText(at)}. We’ll tell you again when it’s nearer.`
             },
-            sent: back.filter((s)=>s === 'late' || s === 'stopped')
+            sent: back.filter((s)=>s === 'late' || s === 'stopped' || s === 'go' && !(off && off.leave > now + EARLY_MIN * MIN))
         };
     }
     if (!stage || STEPS.indexOf(stage) <= lastTop) return {
@@ -114,16 +158,17 @@ export function planAlert(b, id, now, sentRaw, shopName, leadRaw) {
         sent: back
     };
     const line = ahead === 0 ? 'You’re first in line' : `You’re ${ord(ahead + 1)} in line`;
+    const head = trip && off ? back.includes('go') ? 'Tap “I’m here” when you arrive.' : `Set off at about ${clockText(off.leave)}: it’s ${journey(trip)}.` : '';
     const text = {
         m20: {
             stage: 'm20',
             title: mins <= 3 ? `Nearly your turn at ${shop}` : `About ${about(mins)} minutes to go at ${shop}`,
-            body: `Number ${k.n}: ${line}. ${onWay ? mins <= 15 ? 'Time to head to the shop, and tap “I’m here” when you arrive.' : 'Start making your way soon.' : second ? 'We’ll tell you again when it’s nearer.' : 'Please stay close.'}`
+            body: `Number ${k.n}: ${line}. ${head || (onWay ? mins <= 15 ? 'Time to head to the shop, and tap “I’m here” when you arrive.' : 'Start making your way soon.' : second ? 'We’ll tell you again when it’s nearer.' : 'Please stay close.')}`
         },
         m10: {
             stage: 'm10',
             title: mins <= 3 ? `Nearly your turn at ${shop}` : `About ${about(mins)} minutes to go at ${shop}`,
-            body: `Number ${k.n}: ${line}. ${onWay ? 'Time to head to the shop, and tap “I’m here” when you arrive.' : 'Please stay close.'}`
+            body: `Number ${k.n}: ${line}. ${head || (onWay ? 'Time to head to the shop, and tap “I’m here” when you arrive.' : 'Please stay close.')}`
         },
         next: {
             stage: 'next',
@@ -142,7 +187,7 @@ export function planAlert(b, id, now, sentRaw, shopName, leadRaw) {
         ]
     };
 }
-export function liveState(b, id, now) {
+export function liveState(b, id, now, trip = null) {
     const k = b.t[id];
     if (!k) return null;
     if (k.s === 'chair') {
@@ -152,18 +197,31 @@ export function liveState(b, id, now) {
             detail: s ? `Chair ${s.chair}${s.name ? ` with ${s.name}` : ''}` : 'Come and take a seat',
             ahead: 0,
             turnAt: 0,
+            leaveAt: 0,
+            step: 3,
             stage: 'turn'
         };
     }
     const p = placeOf(b, id, now);
     if (!p) return null;
     const here = k.s === 'here';
+    const off = setOff(b, id, now, trip);
+    const go = Boolean(off && now >= off.leave);
+    const line = p.ahead === 0 ? here ? 'You’re next' : 'First in line' : `${ord(p.ahead + 1)} in line`;
+    const leaveAt = off && !go ? Math.floor(off.leave / MIN) * MIN : 0;
     return {
-        headline: p.ahead === 0 ? here ? 'You’re next' : 'First in line' : `${ord(p.ahead + 1)} in line`,
-        detail: !b.online ? 'Queue stopped, your place is safe' : here ? 'Checked in' : 'Tap “I’m here” when you arrive',
+        headline: go ? 'Time to set off' : line,
+        detail: !b.online ? 'Queue stopped, your place is safe' : here ? 'Checked in' : trip && go ? `${line} · ${tripText(trip.mins)} ${byText(trip.by)}` : trip && leaveAt ? `Set off ${clockText(leaveAt)} · ${tripText(trip.mins)} ${byText(trip.by)}` : 'Tap “I’m here” when you arrive',
         ahead: p.ahead,
         turnAt: p.mins >= 0 ? Math.round(p.at / MIN) * MIN : 0,
-        stage: p.ahead === 0 && here ? 'next' : 'waiting'
+        leaveAt,
+        step: here ? 3 : go ? 2 : 1,
+        stage: p.ahead === 0 && here ? 'next' : go ? 'go' : 'waiting'
     };
 }
-export const liveMoved = (was, is)=>!was || was.headline !== is.headline || was.detail !== is.detail || was.stage !== is.stage || Math.abs(was.turnAt - is.turnAt) >= 3 * MIN;
+export const liveMoved = (was, is)=>{
+    if (!was || was.headline !== is.headline || was.stage !== is.stage || was.step !== is.step) return true;
+    if (Math.abs(was.turnAt - is.turnAt) >= 3 * MIN || Math.abs((was.leaveAt || 0) - is.leaveAt) >= 3 * MIN) return true;
+    const words = (s)=>s.leaveAt ? s.detail.replace(/^Set off [^·]*/, '') : s.detail;
+    return words(was) !== words(is);
+};
