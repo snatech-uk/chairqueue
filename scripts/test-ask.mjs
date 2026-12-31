@@ -166,6 +166,52 @@ try {
   t = await look(a, 'a-north', 'staff_guide', {});
   ok(!t.error && t.raw.length > 2000 && !t.data.some((x) => /super/i.test(x.part)), 'guide: the staff guide, without the super admin’s part');
 
+  // ---------- loyalty totals, discounts, and how customers joined ----------
+  {
+    const D = addDays(TODAY, -5), DAYMS = 86_400_000, T = Date.now();
+    await put('shops/a-north', shopDoc('A North', { askAi: 1, askCap: 0, reviews: 1, loyalty: 6, offer: 10 }));
+    await put('boards/a-north/loyalty/uid-CARD-SECRET-1', { at: T - 10 * DAYMS, stamps: 6, visits: 6, free: 0, last: T - DAYMS, lv: 'v1' });
+    await put('boards/a-north/loyalty/uid-CARD-SECRET-1/visits/v1', { at: T - DAYMS, day: Y, svc: 'VISIT-SECRET', bn: 'Imran', free: false, by: 'uid-by-SECRET' });
+    await put('boards/a-north/loyalty/uid-CARD-SECRET-2', { at: T - 100 * DAYMS, stamps: 1, visits: 8, free: 1, last: T - 60 * DAYMS, lv: 'v2' });
+    await put('boards/a-north/loyalty/uid-CARD-SECRET-3', { at: T - 2 * DAYMS, stamps: 0, visits: 0, free: 0, last: T - 2 * DAYMS, lv: '' });
+    await put('boards/a-north/loyaltyPhones/07700900999', { uid: 'uid-CARD-SECRET-1', at: 1 });
+    await put('boards/b-high/loyalty/uid-RIVAL-CARD', { at: T, stamps: 50, visits: 555, free: 55, last: T, lv: 'v' });
+    await put('boards/a-north/sales/d1', sale(D, 'b1', 'Imran', 1800, 'cash', { src: 'web', disc: 10, wait: 4 }));
+    await put('boards/a-north/sales/d2', sale(D, 'b1', 'Imran', 0, 'none', { src: 'qr', free: true }));
+    await put('boards/a-north/sales/d3', sale(D, 'b2', 'Will', 0, 'none'));
+    await put('boards/a-north/sales/d4', sale(D, 'b2', 'Will', 2000, 'cash', { wait: 30 }));
+    await put('boards/a-north/sales/d5', sale(D, 'b2', 'Will', 5000, 'cash', { src: 'web', disc: 10, void: { at: 1, why: 'mistake' } }));
+
+    t = await look(a, 'a-north', 'loyalty_card', {});
+    const card = t.data?.[0] ?? {};
+    ok(!t.error && card.loyalty_card === 'on' && card.paid_haircuts_for_a_free_one === 6 && card.customers_with_a_card === 3 && card.joined_in_the_last_30_days === 2 && card.had_a_visit_recorded_in_the_last_30_days === 1
+      && card.visits_recorded_on_cards === 14 && card.free_haircuts_given === 1 && card.cards_full_and_waiting_for_a_free_haircut === 1, 'loyalty: the shop’s totals add up', t.raw);
+    ok(!/SECRET|uid-|900999|Imran|555/.test(t.raw) && t.data.length === 1, 'loyalty: numbers only, with no card, customer, visit, mobile number or other owner’s shop', t.raw);
+    ok((await look(a, 'a-north', 'loyalty_card', { shop: 'b-high' })).error, 'seal: the model cannot look up another owner’s loyalty totals');
+    t = await look(sup, 'b-high', 'loyalty_card', {});
+    ok(t.data[0].customers_with_a_card === 1 && /off now/.test(t.data[0].loyalty_card) && !('cards_full_and_waiting_for_a_free_haircut' in t.data[0]), 'loyalty: a shop that stopped its card still sees its totals', t.raw);
+    t = await look(sup, 'a-south', 'loyalty_card', { shop: 'a-south' });
+    ok(t.data[0].loyalty_card === 'off' && !('customers_with_a_card' in t.data[0]), 'loyalty: says so when the shop runs no card', t.raw);
+
+    t = await look(a, 'a-north', 'discounts_given', { from: D, to: D });
+    const d = t.data ?? {};
+    ok(!t.error && d.finished_haircuts === 4 && d.takings === '£38' && d.member_discounts_given === 1 && d.those_customers_paid === '£18' && d.taken_off_takings_about === '£2' && d.share_of_finished_haircuts === '25%'
+      && d.free_haircuts_from_the_loyalty_card === 1 && d.other_haircuts_not_charged === 1 && d.average_paid_haircut === '£19' && d.member_discount_now[0].percent_off_first_visit === 10, 'discounts: member discounts, what they took off, free and uncharged haircuts, without the cancelled sale', t.raw);
+    ok(/not exact/.test(t.raw) && /not known/.test(t.raw), 'discounts: says what is worked out and what is not known');
+    t = await look(a, 'a-north', 'discounts_given', { from: addDays(D, -9), to: addDays(D, -8) });
+    ok(!t.error && t.data.member_discounts_given === 0 && !('taken_off_takings_about' in t.data) && /No sales/.test(t.raw), 'discounts: an empty period gives noughts and says there were no sales', t.raw);
+    ok((await look(a, 'a-north', 'discounts_given', { from: '2020-01-01', to: TODAY })).error && (await look(a, 'a-north', 'discounts_given', { from: D, to: D, shop: 'b-high' })).error, 'discounts: an over-long period and another owner’s shop are refused');
+
+    t = await look(a, 'a-north', 'how_customers_joined', { from: D, to: D });
+    const j = t.data ?? {};
+    ok(!t.error && j.finished_haircuts === 4 && j.walk_in_at_the_desk.haircuts === 2 && j.walk_in_at_the_desk.share === '50%' && j.walk_in_at_the_desk.takings === '£20' && j.walk_in_at_the_desk.average_wait_minutes === 20
+      && j.online_before_arriving.haircuts === 1 && j.online_before_arriving.takings === '£18' && j.online_before_arriving.average_wait_minutes === 4 && j.scanned_the_door_code.haircuts === 1 && j.scanned_the_door_code.share === '25%', 'joined: walk-ins, online joins and door-code joins from finished haircuts', t.raw);
+    for (const by of ['day', 'weekday', 'hour', 'shop']) { t = await look(a, 'a-north', 'how_customers_joined', { from: D, to: TODAY, group_by: by }); ok(!t.error && t.data.finished_haircuts === 7 && t.data.rows.length > 0 && t.data.rows.reduce((n, r) => n + r.walk_in_at_the_desk.haircuts + r.online_before_arriving.haircuts + r.scanned_the_door_code.haircuts, 0) === 7, `joined: split by ${by}`, t.raw); }
+    t = await look(a, 'a-north', 'how_customers_joined', { from: D, to: D, group_by: '__proto__' });
+    ok(!t.error && !t.data.rows, 'joined: an unknown split gives the period as a whole');
+    ok(!/Imran|Will"|SECRET/.test(sent.slice(-12).map((x) => x.raw).join('')), 'new look-ups: no barber’s or customer’s name is sent');
+  }
+
   // ---------- the super admin ----------
   t = await look(sup, '', 'takings', { from: TODAY, to: TODAY, group_by: 'shop' });
   ok(t.data.rows.length === 3, 'super admin: every shop at once', t.raw);
@@ -173,7 +219,7 @@ try {
   ok(t.data.map((s) => s.id).sort().join() === 'a-north,a-south', 'super admin: with a shop chosen, that owner’s shops only', t.raw);
   t = await look(sup, '', 'ask_usage', {});
   ok(t.data.find((x) => x.shop === 'a-north').questions > 1, 'super admin: how much each shop has asked', t.raw);
-  ok((await count('_super')).n === 3, 'super admin: their questions are counted apart, never against a shop');
+  ok((await count('_super')).n === 5, 'super admin: their questions are counted apart, never against a shop');
 
   // ---------- limits, failures, switching off ----------
   const before = (await count('a-north')).n;
