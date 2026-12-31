@@ -35,6 +35,20 @@ main.ai .ai__acts .u-hint { margin-inline-start: auto; }
 @media (prefers-reduced-motion: reduce) { .ai__wait::after { animation: none; content: '…'; } }
 .ai__ask { position: sticky; bottom: calc(var(--cq-tabh, 0px) + .6rem); display: grid; gap: .6rem; box-shadow: 0 -8px 30px -18px rgb(0 0 0 / .35); }
 
+/* a change Ask AI has prepared: saved only by the Apply button */
+.ai__card { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-top: .9rem; padding: .9rem 1rem; border: 1px solid #111214; border-radius: 10px; background: #f7f6f4; }
+.ai__card > b { font: 750 1rem/1.25 var(--display); }
+.ai__card > small { color: var(--muted); font-weight: 650; }
+.ai__card p:not(.u-hint, .ai__cardState) { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: .6rem; align-items: baseline; }
+.ai__card p small { color: var(--muted); font-weight: 700; }
+.ai__card p span { overflow-wrap: anywhere; }
+.ai__cardNew span { font-weight: 700; }
+.ai__cardActs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.ai__ai .ai__cardActs .u-btn { margin-top: 0; min-height: 2.75rem; }
+.ai__cardState { font-weight: 650; }
+.ai__card[data-state="done"] { border-color: #15803d; }
+.ai__card[data-state="closed"] { border-color: var(--line2); }
+
 /* reviews */
 .ai__sum { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; }
 .ai__sum b { font-size: 1.05rem; }
