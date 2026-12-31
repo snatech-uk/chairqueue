@@ -120,6 +120,12 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
 
         <p class="u-hint" data-step="wait" hidden>One moment…</p>
 
+        <div class="u-join__form" data-step="confirm" hidden>
+          <p><b>One more step: confirm your email</b></p>
+          <div data-confirm-root></div>
+          <button type="button" class="u-btn" data-join-cancel>Cancel</button>
+        </div>
+
         <form class="u-join__form" data-step="profile" data-profile-form novalidate hidden>
           <p class="u-hint">Two details so the shop knows who you are and can reach you about your place.</p>
           <label class="u-field">Your first name
@@ -128,7 +134,7 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
           <label class="u-field">Mobile number
             <input class="u-input" name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="e.g. 07700 900123" />
           </label>
-          <p class="u-hint">Signed in as <b data-acct-email></b>. We keep your first name, email and mobile, and nothing else. The shop uses them only to run the queue and to contact you about your place. <a class="u-link" href={`${base}/privacy/`}>Privacy notice</a></p>
+          <p class="u-hint">Signed in as <b data-acct-email></b>. These three are all we ask you for. The shop uses them only to run the queue and to contact you about your place. What else the queue keeps, such as today’s ticket, is in the <a class="u-link" href={`${base}/privacy/`}>Privacy notice</a></p>
           <p class="u-msg" data-profile-error role="alert" hidden></p>
           <div class="u-join__btns">
             <button type="button" class="u-btn" data-join-cancel>Cancel</button>
@@ -204,7 +210,8 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
 <script>
   import { agoText, arrive, boardView, clockText, expire, join, leave, londonDay, ord, placeOf, runLate, wasServed, GRACE_MIN, MAX_LINE, QueueError, type Board, type BoardView } from '../../lib/board';
   import { alertTicket, noteAlertTicket } from '../../lib/push';
-  import { signInHtml, wireSignIn } from '../../lib/signin';
+  import { askToConfirm, signInHtml, stopConfirm, wireSignIn } from '../../lib/signin';
+  import { tellForm } from '../../lib/form';
   import { bizOf, knownShopIds, shopInfo, shopName, shopsOfBiz } from '../../lib/shops';
   import { TICKET_KEY, actLocal, esc, metresBetween, newId, onDeviceChange, pickBoard, read, setLocalName, write, type Mine } from '../../lib/store';
   import { fetchBoards } from '../../lib/boards';
@@ -699,13 +706,17 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     for (const s of shops) if (holds(cloud[s.id], acct.uid)) { setMine({ shop: s.id, id: acct.uid, name: profile?.name ?? '', src: 'cloud', at: Date.now() }); follow(); if (dialog.open) dialog.close(); break; }
   };
   const showStep = () => {
-    const step = !isCloud() ? 'join' : !acctKnown ? 'wait' : !acct ? 'signin' : !profileKnown ? 'wait' : !profile || editing ? 'profile' : 'join';
+    const step = !isCloud() ? 'join' : !acctKnown ? 'wait' : !acct ? 'signin' : acct.confirm ? 'confirm' : !profileKnown ? 'wait' : !profile || editing ? 'profile' : 'join';
     dialog.querySelectorAll<HTMLElement>('[data-step]').forEach((el) => { el.hidden = el.dataset.step !== step; });
     $('[data-name-field]').hidden = isCloud();
     const as = $('[data-join-as]');
     as.hidden = !isCloud();
     say(as.querySelector('b')!, profile ? `${profile.name}, ${profile.mobile}` : '');
     say($('[data-acct-email]'), acct?.email ?? '');
+    // An email login first proves its address: nobody can take a place with a made-up one.
+    const box = $('[data-confirm-root]');
+    if (step === 'confirm' && dialog.open) askToConfirm(box, { uid: acct!.uid, email: acct!.email, back: `${location.pathname}?${new URLSearchParams([...new URLSearchParams(location.search)].filter(([k]) => k !== 'join').concat([['join', '1']]))}`, done: () => { if (acct) acct.confirm = false; stopConfirm(box); showStep(); } });
+    else if (step !== 'confirm') stopConfirm(box);
     if (step === 'profile' && dialog.open) {
       const n = profileForm.querySelector<HTMLInputElement>('input[name=name]')!, m = profileForm.querySelector<HTMLInputElement>('input[name=mobile]')!;
       if (!n.value) n.value = profile?.name || acct?.name.split(' ')[0].slice(0, 24) || '';
@@ -734,12 +745,14 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     if (!api || !acct) return;
     const f = new FormData(profileForm);
     const name = String(f.get('name') ?? '').trim().replace(/\s+/g, ' ').slice(0, 24), mobile = String(f.get('mobile') ?? '');
-    const fail = (t: string) => { profileErr.textContent = t; profileErr.hidden = false; };
-    if (!name) return fail('Please add your first name.');
-    if (!api.validMobile(mobile)) return fail('Please add a mobile number the shop can reach you on, for example 07700 900123.');
+    const fail = (t: string, box = '') => tellForm(profileErr, t, box ? profileForm.querySelector<HTMLInputElement>(`input[name=${box}]`) : null);
+    if (!name) return fail('Please add your first name.', 'name');
+    // The number already on the account may stay as it is; a new one has to be a real mobile number.
+    const problem = profile && api.cleanMobile(mobile) === profile.mobile ? '' : api.mobileProblem(mobile);
+    if (problem) return fail(problem, 'mobile');
     const btn = $<HTMLButtonElement>('[data-profile-submit]');
     btn.disabled = true;
-    try { profile = await api.saveProfile({ name, mobile }, profile); editing = false; profileErr.hidden = true; showStep(); }
+    try { profile = await api.saveProfile({ name, mobile }, profile); editing = false; fail(''); showStep(); }
     catch { fail('Could not save your details. Check your connection and try again.'); }
     btn.disabled = false;
   });
@@ -852,9 +865,9 @@ const geo = Object.fromEntries(shops.filter((s) => s.geo).map((s) => [s.id, s.ge
     const name = real ? profile!.name : String(data.get('name') ?? '').trim().replace(/\s+/g, ' ').slice(0, 24);
     const pickedEta = String(data.get('eta') ?? '10');
     const eta = pickedEta === 'other' ? Math.round(Number(data.get('etaOther'))) : Number(pickedEta);
-    if (!atDoor && (!Number.isFinite(eta) || eta < 1 || eta > 180)) { errEl.textContent = 'Please type how many minutes away you are (1 to 180).'; errEl.hidden = false; return; }
+    if (!atDoor && (!Number.isFinite(eta) || eta < 1 || eta > 180)) { tellForm(errEl, 'Please type how many minutes away you are (1 to 180).', etaOther.querySelector('input')); return; }
     const src = atDoor ? 'qr' : 'web';
-    if (!name) { errEl.textContent = 'Please add your first name.'; errEl.hidden = false; return; }
+    if (!name) { tellForm(errEl, 'Please add your first name.', form.querySelector<HTMLInputElement>('input[name=name]')); return; }
     if (joining) return; // a second tap while the first is still being saved
     joining = true;
     submitBtn.disabled = true; submitBtn.textContent = 'Joining…';

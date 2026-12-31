@@ -24,7 +24,7 @@ const perks: [string, string, string?][] = [
   ['One account for every shop', 'Sign in once with Google or your email. The same account works at every barber shop on ChairQueue.'],
   ['Member discount on a first visit', 'Some shops give members money off their first visit. Look for the offer on the shop’s card above.', 'offer'],
   ['Try a haircut on your own photo', 'A premium feature at shops that offer it: pick a haircut, a fade and a beard style, and see it on your own face. Members get 3 free previews.', 'tryon'],
-  ['Your details stay yours', 'We keep your first name, email and mobile, and nothing else. You can download or delete them yourself at any time.'],
+  ['Your details stay yours', 'We ask only for your first name, email and mobile. Our privacy notice lists what the queue adds, such as today’s ticket. You can download or delete all of it yourself at any time.'],
 ];
 const title = 'Walk-In Barbers With Live Waiting Times | ChairQueue';
 const description = `See how busy a walk-in barber is right now and join the queue from your phone. No appointment. Now at ${shops[0]?.name ?? 'barber shops'}${shops[0]?.id === 'hampton-vale' ? ' in Peterborough' : ''}.`;
@@ -79,7 +79,7 @@ const description = `See how busy a walk-in barber is right now and join the que
             <li><b>Your mobile number</b>, so the shop can reach you about your place in the queue.</li>
           </ul>
           <p>Nothing else: no date of birth, no home address, no card details. <a href={`${base}/privacy/`}>Privacy notice</a></p>
-          <a class="hm-btn hm-btn--red hm-btn--full" data-acct-cta href={`${base}/account/`}>Create my free account</a>
+          <a class="hm-btn hm-btn--red hm-btn--full" data-acct-cta href={`${base}/account/?new=1`}>Create my free account</a>
         </aside>
       </div>
     </section>

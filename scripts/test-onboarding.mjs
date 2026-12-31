@@ -65,7 +65,7 @@ try {
   ok(await waitText(S, '[data-shop="fade-lab"] [data-step="agree"]', /Waiting for Pat Owner to sign/), 'onboarding: step 1 now waits for the signature', await txt(S, '[data-shop="fade-lab"] [data-step="agree"]'));
 
   // ---------- 3. the shop owner signs, with no shop login ----------
-  const pat = await (await newAccount('pat@test.local')).json();
+  const pat = await (await newAccount('pat@test.local', 'test-pass-1', false)).json();
   const partner = await browser.createBrowserContext();
   const P = await open(partner, '/agreement/?emulator', LAPTOP, 'agreement-partner');
   await signIn(P, '#ag-signin', 'pat@test.local');

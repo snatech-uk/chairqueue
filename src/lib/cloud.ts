@@ -483,10 +483,12 @@ export async function loadBarberDay(shop: string, b: string, day: string): Promi
 
 
 // ---------- accounts: one sign-in for everyone (owner, staff and customers) ----------
-export type Account = { uid: string; email: string; name: string; verified: boolean };
+// `confirm`: this email-and-password account has not yet proven its address, so it cannot be used
+// for a queue, a loyalty card or a preview (see askToConfirm in signin.ts, and the database rules).
+export type Account = { uid: string; email: string; name: string; verified: boolean; confirm: boolean };
 export function onAccount(cb: (a: Account | null) => void) {
   return onAuthStateChanged(fb().auth, (u) => {
-    const a = u && !u.isAnonymous ? { uid: u.uid, email: u.email ?? '', name: u.displayName ?? '', verified: u.emailVerified } : null;
+    const a = u && !u.isAnonymous ? { uid: u.uid, email: u.email ?? '', name: u.displayName ?? '', verified: u.emailVerified, confirm: !u.emailVerified && u.providerData.every((p) => p.providerId === 'password') } : null;
     // A note on this device that someone is signed in, so pages that do not load the sign-in
     // code (the front page) can still say "My account" instead of "Sign in". It holds no details.
     write('hb-signed-v1', a ? 1 : null);
@@ -519,8 +521,8 @@ export const resetPassword = (email: string) => sendPasswordResetEmail(fb().auth
 // For a new staff login made without a password: the email lets them choose their own, and its
 // Continue button opens their sign-in page.
 export const sendSetPassword = (email: string, continueUrl: string) => sendPasswordResetEmail(fb().auth, email, { url: continueUrl });
-// Proving an email address is yours (needed to sign a partner agreement with an email login;
-// Google logins are already proven). The email's link brings them back to `continueUrl`.
+// Proving an email address is yours (needed before an email login can take a place in a queue or
+// sign a partner agreement; Google logins are already proven). The email's link brings them back to `continueUrl`.
 export const sendVerifyEmail = (continueUrl: string) => sendEmailVerification(fb().auth.currentUser!, { url: continueUrl });
 // After they have pressed the link: read the account again so the database sees it as proven.
 export async function recheckEmail(): Promise<boolean> {
@@ -577,8 +579,19 @@ export function authMessage(e: unknown): string {
 // `biz` is the shop owners they are a customer of: each has a copy of these details, so a shop can
 // ring someone in its queue, and no shop can open anyone else's.
 export type Profile = { name: string; email: string; mobile: string; at: number; seen: number; biz: string[] };
-export const cleanMobile = (x: string) => x.replace(/[\s().-]/g, '');
+export const cleanMobile = (x: string) => x.replace(/[\s().-]/g, '').replace(/^(\+44|0044)0/, '$1'); // "+44 (0)7…"
 export const validMobile = (x: string) => /^\+?\d{9,15}$/.test(cleanMobile(x));
+// What is wrong with a mobile number a customer gives us, in words, or nothing. A UK number must be
+// a mobile (07…); one from another country starts with + and its country code. A row of the same
+// digit is a made-up number. The database checks the shape again when the details are saved.
+export function mobileProblem(x: string): string {
+  const m = cleanMobile(x);
+  if (!m) return 'Please add your mobile number, so the shop can reach you about your place. For example 07700 900123.';
+  const uk = /^(0|\+44|0044)7([1-57-9]\d{8}|624\d{6})$/.test(m);
+  const abroad = /^(\+|00)[1-9]\d{7,14}$/.test(m) && !/^(\+|00)44/.test(m);
+  if ((uk || abroad) && !/(\d)\1{7}/.test(m)) return '';
+  return 'That is not a mobile number we can use. UK ones start with 07 and have 11 digits, for example 07700 900123. For another country, start with + and the country code.';
+}
 const profileOf = (d: Record<string, unknown>): Profile => ({ name: String(d.name ?? ''), email: String(d.email ?? ''), mobile: String(d.mobile ?? ''), at: Number(d.at ?? 0), seen: Number(d.seen ?? 0), biz: Array.isArray(d.biz) ? d.biz.map(String) : [] });
 const copyOf = ({ biz: _, ...p }: Profile) => p; // what a shop owner's database holds
 export async function loadProfile(): Promise<Profile | null> {
@@ -660,7 +673,14 @@ export async function exportMine(shops: string[]): Promise<Record<string, unknow
     const card = await loadCard(shop, u.uid).catch(() => null);
     if (card) loyalty[shop] = { card, visits: await loadVisits(shop, u.uid, 1000).catch(() => []) };
   }
-  return { exportedAt: new Date().toISOString(), account: { email: u.email, signInMethods: u.providerData.map((x) => x.providerId), created: u.metadata.creationTime, lastSignIn: u.metadata.lastSignInTime }, details, ticketsToday: tickets, haircutTryOnCounts: tries, loyaltyCards: loyalty };
+  // The address a phone gave for turn alerts (only while they hold a ticket), and whether the
+  // first-visit discount has been used at each shop.
+  const turnAlerts: Record<string, unknown> = {}, memberDiscountsUsed: string[] = [];
+  for (const shop of used) {
+    if (tickets[shop]) await getDoc(doc(await at(shop), 'boards', shop, 'alerts', u.uid)).then((s) => { if (s.exists()) turnAlerts[shop] = s.data(); }, () => { /* none */ });
+    if (await memberUsed(shop, u.uid).catch(() => false)) memberDiscountsUsed.push(shop);
+  }
+  return { exportedAt: new Date().toISOString(), account: { email: u.email, signInMethods: u.providerData.map((x) => x.providerId), created: u.metadata.creationTime, lastSignIn: u.metadata.lastSignInTime }, details, ticketsToday: tickets, turnAlerts, haircutTryOnCounts: tries, loyaltyCards: loyalty, memberDiscountsUsed };
 }
 // "Delete my account": gives up any place in a queue, removes the customer's details and then
 // the sign-in itself. Firebase asks for a recent sign-in before it will remove the sign-in.

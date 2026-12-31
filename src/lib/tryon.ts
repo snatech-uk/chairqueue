@@ -65,6 +65,24 @@ export const FREE_PREVIEWS = 3;
 // for the owner's "about $X this month" line.
 export const PICTURE_USD = 0.08;
 
+// A plain white, black or one-colour picture (a covered lens, a wall) has no face to work on, but
+// the picture service would still draw one and use up a preview. Shrunk to 32 by 32 dots, a real
+// photo of a person varies far more in brightness than that: about 78 for a normal one and 12 for
+// one that is nearly black, against 0 to 7 for a blank. functions/photo.js checks it again.
+export function isBlank(from: CanvasImageSource): boolean {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 32, 32);
+  g.drawImage(from, 0, 0, 32, 32);
+  const d = g.getImageData(0, 0, 32, 32).data;
+  let sum = 0, squares = 0;
+  for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!; sum += y; squares += y * y; }
+  const n = d.length / 4;
+  return Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)) < 10;
+}
+
 // A phone photo is several megabytes. This makes a copy at most 1024px on its long side, as a
 // JPEG, small enough to send. Returns it as text (a data URL).
 export async function photoToJpeg(file: Blob, max = 1024): Promise<string> {
@@ -75,6 +93,7 @@ export async function photoToJpeg(file: Blob, max = 1024): Promise<string> {
   canvas.height = Math.max(1, Math.round(bmp.height * scale));
   canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
   bmp.close();
+  if (isBlank(canvas)) throw new Error('blank');
   let out = canvas.toDataURL('image/jpeg', 0.86);
   for (const q of [0.76, 0.66, 0.5]) { if (out.length < 1_300_000) break; out = canvas.toDataURL('image/jpeg', q); }
   return out;

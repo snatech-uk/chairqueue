@@ -3,8 +3,8 @@
 // end. The picture service is replaced by a stand-in started here, so no real picture is made.
 //   firebase emulators:exec --only auth,firestore,functions --project hampton-barbers "node scripts/test-tryon.mjs"
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, editBoard, PHONE, LAPTOP } from './harness.mjs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { launch, open, ok, report, sleep, txt, tap, setValue, submit, waitText, signIn, newAccount, confirmEmail, editBoard, PHONE, LAPTOP } from './harness.mjs';
 
 import { bizOf, P, url } from './where.mjs';
 const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
@@ -54,7 +54,19 @@ const good = { shop: 'hampton-vale', top: 'buzz', sides: 'no-fade', beard: 'keep
 const mine = (uid) => get(`tryonUsers/${uid}/months/all`);
 const made = async (shop) => (await get(`tryonShops/${shop}/months/${MONTH}`)).data?.n ?? 0;
 
+await mkdir('.check', { recursive: true });
 const browser = await launch();
+// Blank pictures as a phone would send them: a white one, a black one, and a plain wall.
+const blanks = async () => {
+  const pg = await browser.newPage();
+  const made = await pg.evaluate(() => {
+    const draw = (fill) => { const c = document.createElement('canvas'); c.width = 768; c.height = 1024; const g = c.getContext('2d'); fill(g); g.fillRect(0, 0, 768, 1024); return c.toDataURL('image/jpeg', 0.86); };
+    return { 'a white picture': draw((g) => { g.fillStyle = '#fff'; }), 'a black picture': draw((g) => { g.fillStyle = '#000'; }),
+      'a plain wall': draw((g) => { const s = g.createLinearGradient(0, 0, 768, 1024); s.addColorStop(0, '#d8d2c6'); s.addColorStop(1, '#c4beb2'); g.fillStyle = s; }) };
+  });
+  await pg.close();
+  return made;
+};
 try {
   // ---------- the page and the server must agree ----------
   const server = await import('../functions/styles.js');
@@ -86,7 +98,17 @@ try {
   const bare = await account('nodetails@test.local');
   r = await call(bare.token, good);
   ok(r.code === 'FAILED_PRECONDITION' && r.reason === 'details', 'server: an account with no details is asked for them first', JSON.stringify(r));
+  const fake = await (await newAccount('made-up@test.local', 'test-pass-1', false)).json();
+  await put(`customers/${fake.localId}`, { name: 'Fay', email: 'made-up@test.local', mobile: '07700900123', at: 1, seen: Date.now() });
+  r = await call(fake.idToken, good);
+  ok(r.code === 'FAILED_PRECONDITION' && r.reason === 'confirm', 'server: an account whose email was never confirmed gets no previews', JSON.stringify(r));
   const sam = await member('sam@test.local');
+  for (const [what, file] of Object.entries(await blanks())) {
+    r = await call(sam.token, { ...good, image: file });
+    ok(r.reason === 'blank', `server: ${what} is refused as blank, both times it is sent`, JSON.stringify(r));
+    r = await call(sam.token, { ...good, image: file });
+    ok(r.reason === 'blank', `server: ${what} again`, JSON.stringify(r));
+  }
   r = await call(sam.token, { ...good, shop: 'rivergate' });
   ok(r.reason === 'off', 'server: a shop that has not switched it on makes no pictures', JSON.stringify(r));
   r = await call(sam.token, { ...good, shop: 'elsewhere' });
@@ -210,7 +232,7 @@ try {
   ok(!(await shown(home, '[data-perk="offer"]')), 'front page: a member discount is not mentioned while no shop offers one');
   const cust = await txt(home, '#customers');
   ok(/you need a free account/.test(cust) && /Your first name/.test(cust) && /Your email/.test(cust) && /Your mobile number/.test(cust) && /no date of birth, no home address, no card details/.test(cust), 'front page: it says an account is needed to join, and exactly which three details are asked for', cust.slice(0, 160));
-  ok((await home.$eval('#customers [data-acct-cta]', (a) => a.getAttribute('href'))).endsWith('/account/') && await home.$eval('header img', (i) => i.getAttribute('src').endsWith('/brand/chairqueue-icon.svg') && i.naturalWidth > 0) && await home.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'front page: it links to creating an account, shows the ChairQueue icon, and fits a phone');
+  ok((await home.$eval('#customers [data-acct-cta]', (a) => a.getAttribute('href'))).endsWith('/account/?new=1') && await home.$eval('header img', (i) => i.getAttribute('src').endsWith('/brand/chairqueue-icon.svg') && i.naturalWidth > 0) && await home.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'front page: it links to creating an account, shows the ChairQueue icon, and fits a phone');
   await off.close(); await q0.close(); await q1.close(); await home.close();
 
   // ---------- the customer's page ----------
@@ -218,8 +240,10 @@ try {
   ok(await stepIs(T, 'signin'), 'page: signed out, it asks you to sign in first');
   ok(!(await shown(T, '[data-take]')) && !(await shown(T, '.tr__grid')), 'page: signed out, there is no camera button and no haircut list');
   ok(/Premium feature · 3 free previews/.test(await txt(T, '.tr__kicker')), 'page: it is labelled a premium feature with three free previews', await txt(T, '.tr__kicker'));
-  await newAccount('jo@test.local');
+  await newAccount('jo@test.local', 'test-pass-1', false);
   await signIn(T, '[data-step="signin"] [data-si-form]', 'jo@test.local');
+  ok(await stepIs(T, 'confirm') && /emailed a link to jo@test\.local/.test(await txt(T, '[data-step="confirm"]')), 'page: an email login that was never confirmed is asked to confirm it first', await txt(T, '[data-step="confirm"]'));
+  await confirmEmail(T, 'jo@test.local');
   ok(await stepIs(T, 'details'), 'page: a new member is asked for a first name and mobile');
   await submit(T, '[data-details]');
   ok(await waitText(T, '[data-details-msg]', /first name/), 'page: the details cannot be skipped', await txt(T, '[data-details-msg]'));
@@ -238,6 +262,13 @@ try {
   await submit(T, '[data-consent]');
   ok(await stepIs(T, 'photo') && await shown(T, '[data-take]') && await shown(T, '[data-choose]'), 'page: after agreeing, it offers "Take a selfie" and "Choose a photo"');
   ok(await waitText(T, '[data-left]', /^3 of 3 free previews left$/), 'page: it shows the free previews left', await txt(T, '[data-left]'));
+  const reached = asked.length;
+  for (const [what, file] of Object.entries(await blanks())) {
+    await writeFile('.check/blank.jpg', Buffer.from(file.split(',')[1], 'base64'));
+    await (await T.$('[data-pick]')).uploadFile('.check/blank.jpg');
+    ok(await waitText(T, '[data-photo-msg]', /looks blank or too dark.*No preview was used/) && await stepIs(T, 'photo'), `page: ${what} is not accepted as a photo`, await txt(T, '[data-photo-msg]'));
+  }
+  ok(asked.length === reached && await waitText(T, '[data-left]', /^3 of 3 free previews left$/), 'page: a blank photo reaches nobody and uses no preview', await txt(T, '[data-left]'));
   await (await T.$('[data-pick]')).uploadFile('public/tryon/crew-cut.jpg');
   ok(await stepIs(T, 'style'), 'page: with a photo chosen, it shows the haircuts');
   ok((await T.$$eval('[data-look]', (bs) => bs.filter((b) => b.getBoundingClientRect().height > 0).length)) === 9, 'page: all nine popular looks are there');
@@ -250,6 +281,15 @@ try {
   // The button lives in a solid bar at the bottom of the screen, never on top of the pictures.
   const bar = await T.evaluate(() => { const d = document.querySelector('.tr__dock').getBoundingClientRect(); const b = document.querySelector('[data-go]').getBoundingClientRect(); const cs = getComputedStyle(document.querySelector('.tr__dock')); return { atBottom: Math.abs(d.bottom - window.innerHeight) <= 1, inside: b.top >= d.top && b.bottom <= d.bottom + 1, solid: cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && !/, 0(\.\d+)?\)$/.test(cs.backgroundColor), sticky: cs.position === 'sticky' }; });
   ok(bar.atBottom && bar.inside && bar.solid && bar.sticky, 'page: "Show me" sits in a solid bar pinned to the bottom of the screen, not over the pictures', JSON.stringify(bar));
+  // When the picture cannot be made, the message is where the customer is looking.
+  await tap(T, '[data-look="french-crop"]');
+  await T.evaluate(() => window.scrollTo(0, 0));
+  answer = 500;
+  await tap(T, '[data-go]');
+  ok(await waitText(T, '[data-style-msg]', /could not be made\. Your preview was not used/), 'page: a failure says so, and that no preview was used', await txt(T, '[data-style-msg]'));
+  await sleep(700);
+  ok(await T.evaluate(() => { const m = document.querySelector('[data-style-msg]').getBoundingClientRect(), dock = document.querySelector('.tr__dock').getBoundingClientRect(); return m.top >= 0 && m.bottom <= dock.top && document.activeElement.matches('[data-style-msg]'); }), 'page: and the message is on the screen, above the bar, not somewhere below', await T.evaluate(() => JSON.stringify([document.querySelector('[data-style-msg]').getBoundingClientRect(), document.querySelector('.tr__dock').getBoundingClientRect().top])));
+  answer = 200;
   const before = asked.length;
   await tap(T, '[data-look="french-crop"]');
   ok(await T.$eval('[data-go]', (b) => !b.disabled && /^Show me$/.test(b.textContent.trim())) && /^Your choice: French crop, mid fade$/.test(await txt(T, '[data-summary]')) && await T.$eval('[data-look="french-crop"]', (b) => b.getAttribute('aria-pressed') === 'true') && await T.$eval('[data-top="french-crop"]', (b) => b.getAttribute('aria-checked') === 'true') && await T.$eval('[data-sides="mid-fade"]', (b) => b.getAttribute('aria-checked') === 'true'), 'page: a popular look fills in the top and the fade, and says so', await txt(T, '[data-summary]'));

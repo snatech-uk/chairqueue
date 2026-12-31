@@ -1,7 +1,7 @@
 // Checks the database rules for the queue against the Firebase emulators (never the real project).
 // Run:  npm run test:rules
 import * as Q from '../src/lib/board.ts';
-import { ADMIN as KEY, AUTH, P, enc, name as NAME, root, url, seed, seedBusiness, seedShop, seedStaff, seedSuper, shopIs } from './where.mjs';
+import { ADMIN as KEY, AUTH, P, enc, name as NAME, proven, root, url, seed, seedBusiness, seedShop, seedStaff, seedSuper, shopIs } from './where.mjs';
 
 const commitUrl = (path) => url(path).replace(/\/documents\/.*$/, '/documents:commit');
 const res = [];
@@ -13,10 +13,17 @@ const call = async (method, url, body, token) => {
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return r.status;
 };
-const signUp = async (email) => {
+const signUp = async (email, confirmed = true) => {
   const r = await fetch(`${AUTH}/accounts:signUp?key=fake`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(email ? { email, password: 'test-pass-1', returnSecureToken: true } : { returnSecureToken: true }) });
   const j = await r.json();
+  if (email && confirmed) j.idToken = (await (await proven(j.localId, email)).json()).idToken;
   return { token: j.idToken, uid: j.localId };
+};
+// The person proves their email (Google, or the link we email them): a fresh sign-in then says so.
+const verify = async (who, email) => {
+  await fetch(`${AUTH}/projects/${P}/accounts:update`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' }, body: JSON.stringify({ localId: who.uid, emailVerified: true }) });
+  const r = await fetch(`${AUTH}/accounts:signInWithPassword?key=fake`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'test-pass-1', returnSecureToken: true }) });
+  who.token = (await r.json()).idToken;
 };
 // Saves a whole document.
 const put = (who, path, data) => call('POST', commitUrl(path), { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields } }] }, who?.token);
@@ -79,6 +86,29 @@ refused(await get(null, `customers/${a.uid}`), 'customer details: nobody signed 
 allowed(await get(owner, `@hampton-barbers/customers/${a.uid}`), 'customer details: the super admin can open one customer’s record at a shop');
 refused(await get(owner, 'customers'), 'customer details: not even the owner can list every customer');
 refused(await del(b, `customers/${a.uid}`), 'customer details: nobody else can delete them');
+{
+  // An email login whose address was never confirmed is of no use to a customer, whatever the page says.
+  const fake = await signUp('made-up@test.local', false);
+  refused(await put(fake, `customers/${fake.uid}`, details('made-up@test.local')), 'confirm email: an unconfirmed email login cannot save its details');
+  refused(await copy(fake, 'made-up@test.local'), 'confirm email: or give a shop’s owner a copy');
+  await put({ token: 'owner' }, `customers/${fake.uid}`, details('made-up@test.local')); // as someone who joined before this rule
+  await put({ token: 'owner' }, `@hampton-barbers/customers/${fake.uid}`, details('made-up@test.local'));
+  refused(await join(fake, ticket(1)), 'confirm email: or take a ticket, even with details saved before this rule');
+  allowed(await put(fake, `customers/${fake.uid}`, details('made-up@test.local', { name: 'Fay' })), 'confirm email: they can still correct the details they already have');
+  await verify(fake, 'made-up@test.local');
+  allowed(await put(fake, `customers/${fake.uid}`, details('made-up@test.local', { seen: now + 1 })), 'confirm email: once confirmed, the account works');
+  allowed(await del(fake, `customers/${fake.uid}`), 'confirm email: and can be removed');
+  await del({ token: 'owner' }, `@hampton-barbers/customers/${fake.uid}`);
+  // Mobile numbers: a real mobile when the details are first saved, or when the number changes.
+  const m = await signUp('mobiles@test.local');
+  const withMobile = (mobile) => put(m, `customers/${m.uid}`, details('mobiles@test.local', { mobile }));
+  for (const bad of ['000000000', '12345678901', '01733247848', '0770090012', '077009001234', '+447', '+0123456789']) refused(await withMobile(bad), `mobile: ${bad} is refused`);
+  for (const good of ['07700900123', '+447700900123', '00447700900123', '07624900123', '+353851234567', '0033612345678']) { allowed(await withMobile(good), `mobile: ${good} is accepted`); await del(m, `customers/${m.uid}`); }
+  await put({ token: 'owner' }, `customers/${m.uid}`, details('mobiles@test.local', { mobile: '01733247848' }));
+  allowed(await put(m, `customers/${m.uid}`, details('mobiles@test.local', { mobile: '01733247848', name: 'Mo' })), 'mobile: a number saved before this check may stay');
+  refused(await withMobile('01733247849'), 'mobile: but cannot be changed to another that is not a mobile');
+  await del(m, `customers/${m.uid}`);
+}
 refused(await join(a, ticket(5)), 'a visitor cannot pick their own ticket number');
 refused(await join(a, ticket(3), 3), 'a visitor cannot skip numbers');
 refused(await join(a, ticket(1, { s: 'chair', b: 'b1' })), 'a visitor cannot put themselves straight in a chair');
@@ -236,12 +266,6 @@ refused(await del(owner, `@hampton-barbers/customers/${b.uid}`), 'retention: but
 const timed = (who, path, data, times, mask) => call('POST', commitUrl(path), { writes: [{ update: { name: NAME(path), fields: enc(data).mapValue.fields }, ...(mask ? { updateMask: { fieldPaths: mask }, currentDocument: { exists: true } } : {}), updateTransforms: times.map((fieldPath) => ({ fieldPath, setToServerValue: 'REQUEST_TIME' })) }] }, who?.token);
 const OB_HASH = 'c'.repeat(64);
 const OB_BODY = '# ChairQueue partner agreement\n\n' + 'The partner pays the fees in section 3. '.repeat(10);
-// The person proves their email (Google, or the link we email them): a fresh sign-in then says so.
-const verify = async (who, email) => {
-  await fetch(`${AUTH}/projects/${P}/accounts:update`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' }, body: JSON.stringify({ localId: who.uid, emailVerified: true }) });
-  const r = await fetch(`${AUTH}/accounts:signInWithPassword?key=fake`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'test-pass-1', returnSecureToken: true }) });
-  who.token = (await r.json()).idToken;
-};
 // The whole onboarding: the super admin sends the agreement, the shop owner signs it with their
 // own (proven) email, the super admin countersigns, then makes that account the shop owner.
 const onboard = async (who, email, shop, id) => {
@@ -269,7 +293,7 @@ await verify(kadmin, 'kings-admin@test.local');
 allowed(await timed(owner, 'agreements/k1', { shop: 'kings', title: 'ChairQueue partner agreement', version: '2026-12-13', body: OB_BODY, hash: OB_HASH, partnerEmail: 'kings-admin@test.local', ownerName: 'Kings Owner', createdBy: owner.uid, status: 'sent', signed: null, counter: null }, ['createdAt']), 'onboarding: the super admin sends the Kings owner their agreement');
 refused(await get(other, 'agreements/k1'), 'onboarding: someone else cannot read it');
 allowed(await get(kadmin, 'agreements/k1'), 'onboarding: the person it is for can read it, with no shop login yet');
-const nv = await signUp('not-proven@test.local');
+const nv = await signUp('not-proven@test.local', false);
 allowed(await timed(owner, 'agreements/nv1', { shop: 'kings', title: 'ChairQueue partner agreement', version: '2026-12-13', body: OB_BODY, hash: OB_HASH, partnerEmail: 'not-proven@test.local', ownerName: 'Someone', createdBy: owner.uid, status: 'sent', signed: null, counter: null }, ['createdAt']), 'onboarding: an agreement for an email nobody has proven yet');
 refused(await get(nv, 'agreements/nv1'), 'onboarding: an email login that has not confirmed its address cannot read it');
 refused(await timed(nv, 'agreements/nv1', { status: 'signed', signed: { name: 'Someone', email: 'not-proven@test.local', uid: nv.uid, hash: OB_HASH } }, ['signed.at'], ['status', 'signed']), 'onboarding: or sign it');

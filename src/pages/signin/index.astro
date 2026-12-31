@@ -42,7 +42,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   const done = document.querySelector<HTMLElement>('[data-si-done]')!;
   document.querySelector<HTMLElement>('[data-si-out]')!.hidden = !params.has('out');
   rootEl.innerHTML = signInHtml({ formId: 'si-form', create: true });
-  wireSignIn(rootEl, { formId: 'si-form', create: true });
+  const title = document.querySelector<HTMLElement>('[data-si-title]')!, lead = document.querySelector<HTMLElement>('[data-si-lead]')!;
+  const said = [title.textContent, lead.textContent];
+  wireSignIn(rootEl, { formId: 'si-form', create: true, onMode: (mode) => {
+    const making = mode === 'new';
+    title.textContent = making ? 'Create your free account' : said[0]!;
+    lead.textContent = making ? 'For customers. One account works at every barber shop on ChairQueue.' : said[1]!;
+  } });
   // Where to go: back to the page they came from, or their own home.
   const target = (x: Access) => (next && !next.startsWith(url('/signin/').split('?')[0]) ? next : homeOf(x).href);
   let justSignedIn = false;
@@ -97,7 +103,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   .si-page__who dt { font-size: 1.15rem; font-weight: 800; color: #fff; }
   .si-page__who dd { color: rgb(255 255 255 / .72); font-size: .95rem; }
   .si-page__who .u-hint { color: rgb(255 255 255 / .6); }
-  .si-page__card { align-self: center; justify-self: center; width: min(100%, 30rem); margin: clamp(1.5rem, 6vw, 4rem) 1rem; padding: 0; border: 0; box-shadow: none; background: none; }
+  .si-page__card { align-self: center; justify-self: center; width: min(100% - 2.5rem, 30rem); margin: clamp(1.5rem, 6vw, 4rem) auto; padding: 0; border: 0; box-shadow: none; background: none; }
   .si-page__card h1 { font: 800 clamp(1.9rem, 4vw, 2.6rem)/1.05 'Inter Variable', sans-serif; letter-spacing: -.035em; }
   .si-page__card .u-btn--primary { background: #d7263d; border-color: #d7263d; border-radius: 4px; }
   .si-page__card .u-btn--primary:hover { background: #b81d31; border-color: #b81d31; }

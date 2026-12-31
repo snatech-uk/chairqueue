@@ -12,7 +12,7 @@ export const customerGroups = (base: string): Group[] => [
     id: 'customers', title: 'Using the queue', lead: 'Take a number from your phone, wait wherever you like, and come in when it is nearly your turn.',
     film: [`${base}/how-it-works/`, 'Watch the short clips'],
     items: [
-      ['How do I join the queue?', `Open the shop’s queue page (scan the code on the door or the poster, or find ${shop.name} on ChairQueue) and tap “Join the queue”. The first time, you make a free account with your email and give your first name and mobile number. You then get a ticket number.`],
+      ['How do I join the queue?', `Open the shop’s queue page (scan the code on the door or the poster, or find ${shop.name} on ChairQueue) and tap “Join the queue”. The first time, you make a free account with Google or your email, and give your first name and mobile number. With an email, we send you a link to press first, to check it is yours. You then get a ticket number.`],
       ['When should I head over?', 'Your ticket shows how many people are ahead of you and roughly what time to arrive. Turn on turn alerts and your phone tells you when you are nearly up.'],
       ['Choosing when my alerts come', 'Under “Alert me when it’s nearly my turn”, pick 10, 20, 30, 45 minutes or 1 hour, or type any number of minutes up to 180. The first alert comes that long before your turn (20 minutes if you do not choose). You can change it while you wait. If you live further away, choose a longer time.'],
       ['How far away can I be when I join?', 'Pick 5, 10, 20, 30, 45 minutes or 1 hour, or tap “Other” and type any time up to 3 hours. The shop holds your place until ten minutes after the time you gave.'],
@@ -27,7 +27,7 @@ export const customerGroups = (base: string): Group[] => [
     items: [
       ['How does the loyalty card work?', 'Shops that run one stamp your card each time you pay for a haircut, when you joined with your account or gave your mobile number at the till. When the card is full, your next haircut there is free. You can see your stamps and past visits on My account.'],
       ['Trying a haircut on my photo', 'On shops that offer it, “Try a haircut” lets you take a selfie and see a cut on your own face. Members get a few free previews. Your photo is not stored.'],
-      ['My details and my data', 'We keep only your first name, mobile number and email. You can change them, download them, or delete your account at any time on My account.'],
+      ['My details and my data', 'We ask only for your first name, mobile number and email. Using the queue adds a little more, such as today’s ticket and any loyalty visits; the Privacy notice lists all of it. You can change your details, download everything, or delete your account at any time on My account.'],
     ],
   },
   {
@@ -38,6 +38,7 @@ export const customerGroups = (base: string): Group[] => [
       ['Alerts are blocked on my phone', 'Your browser is blocking notifications for ChairQueue. Allow notifications for this site in your browser or phone settings, then come back to your ticket. On an iPhone without the app, add ChairQueue to your home screen first.'],
       ['I lost my ticket', 'Open My account: if you have a ticket today, it shows “Open my ticket”. Make sure you are signed in with the same account you joined with.'],
       ['Forgot your password', 'On the sign-in screen, tap “Forgot password” and we email you a link to choose a new one.'],
+      ['It says “Confirm your email”', 'You made your account with an email and password, so we sent that address a link to check it is yours. Open the email, press the link, then come back: the page carries on by itself. Nothing there? Look in your junk folder, or tap “Send it again”. With Google there is nothing to confirm.'],
     ],
   },
 ];

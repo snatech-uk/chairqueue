@@ -27,3 +27,6 @@ export async function bizOf(shop) {
 export const allBiz = async () => (await main().collection('businesses').get()).docs.map((d) => d.id).filter(isBizId);
 // A real account only (email and password, Google or Apple), as everywhere else in ChairQueue.
 export const realAccount = (request) => Boolean(request.auth) && ['password', 'google.com', 'apple.com'].includes(request.auth.token?.firebase?.sign_in_provider);
+// ...and one whose email is known to be theirs: Google and Apple check it, an email login confirms
+// it with the link we send.
+export const provenAccount = (request) => realAccount(request) && (request.auth.token.firebase.sign_in_provider !== 'password' || request.auth.token.email_verified === true);

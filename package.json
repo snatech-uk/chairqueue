@@ -36,6 +36,7 @@
     "test:prices": "sh scripts/emulators.sh \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-shop-prices.mjs .check\"",
     "test:business": "sh scripts/emulators.sh \"node scripts/test-business.mjs\"",
     "test:business-ui": "sh scripts/emulators.sh \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-business-ui.mjs .check\"",
+    "test:customer": "sh scripts/emulators.sh \"HB_DIST=dist-test HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-customer.mjs .check\"",
     "test:report": "sh scripts/emulators.sh \"HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-report.mjs .check\"",
     "test:app-alerts": "FCM_URL=http://127.0.0.1:4777 sh scripts/emulators.sh \"node scripts/test-app-alerts.mjs\"",
     "test:travel": "FCM_URL=http://127.0.0.1:4777 ROUTES_URL=http://127.0.0.1:4778 sh scripts/emulators.sh \"HB_DIST=dist-test HB_ORIGIN=http://127.0.0.1:4599 node scripts/test-travel.mjs\"",
