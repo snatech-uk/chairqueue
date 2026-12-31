@@ -64,6 +64,8 @@ export const staffGroups = (base: string): Group[] => [
       ['Customers on their way', 'Online customers show as “On the way” until they arrive. When they come in, tap “Arrived” (or they tap “I’m here” themselves).'],
       ['Seating someone', 'Tap “Call” on a free chair for the next person, or “Seat” on a person to put them in a chair yourself.'],
       ['Finishing and taking payment', 'Tap “Finish” on the chair, choose the service and cash or online, and save. A full loyalty card shows as a free haircut.'],
+      ['Taking one person out of the queue', 'Tap the “⋯” button beside their number and choose “Remove from the queue”. Only that person is removed, and everyone else keeps their place.'],
+      ['A haircut at no charge', 'When you finish the cut, choose the service and tap “No charge” in place of cash or online. Loyalty stamps are added by the till when the haircut is saved. They cannot be added by hand.'],
       ['Stopping the queue', 'Near closing time or when the shop is full, tap “Stop the queue”. Nobody new can join from a phone or the door code and the shop TV says the queue is closed. Everyone already waiting keeps their place, and you can still add walk-ins. It opens again by itself the next day, or tap “Reopen the queue”.'],
       ['A message for customers', 'Under Settings, “Short message for customers” shows on everyone’s phone and the shop TV, for example “Back from lunch at 2pm”.'],
       ['Setting up the shop TV', 'Under Settings, “Screens for this shop” has the link for the shop TV. Open it full screen on the TV’s browser. It updates by itself.'],
