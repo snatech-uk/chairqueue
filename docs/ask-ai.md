@@ -56,3 +56,14 @@ No question, answer, review or reply is stored.
 ## Tests
 
 `npm run build:test`, then `npm run test:ask`. Claude and Google are replaced by stand-ins.
+
+To try real questions on a made-up shop (local emulators only, nothing real is read or changed):
+`ANTHROPIC_API_KEY=… node scripts/run-questions.mjs`. It asks about 30 questions, including another owner's
+shop and trick text in a pasted review, and saves each answer, the look-ups behind it and every figure no
+look-up gave to `.check/ask-questions/results.md`. Without the key a stand-in answers, which checks the set-up only.
+
+## What it can look up
+
+Shops, takings, the live queue, prices and the staff guide; and, as numbers only, loyalty card totals,
+discounts given, and how customers joined (walk-in, online or the door code). It is never given a customer's
+name, email, mobile number or card.

@@ -197,6 +197,10 @@ export const staffGroups = (base)=>[
                     'Open “Takings and reports” from the menu. Switch between day, week and month, and see each barber’s cuts and takings.'
                 ],
                 [
+                    'Changing your prices, special hours and notice',
+                    'Open “Prices” from the menu. Edit your price list, your special opening dates and the notice customers see, then tap “Publish”. Nothing changes for customers until you publish.'
+                ],
+                [
                     'Your partner agreement',
                     'Open “Partner agreement” from the menu to read and sign it. You will see a reminder on your screens while one is waiting.'
                 ],
