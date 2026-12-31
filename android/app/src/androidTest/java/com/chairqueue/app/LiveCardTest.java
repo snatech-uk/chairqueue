@@ -28,13 +28,13 @@ public class LiveCardTest {
     @Test
     public void showsChangesAndEnds() throws Exception {
         long turnAt = System.currentTimeMillis() + 24 * 60_000;
-        JSONObject state = new JSONObject().put("headline", "3rd in line").put("detail", "Set off 3:05 pm · 8 min by car").put("turnAt", turnAt).put("step", 1).put("stage", "waiting");
+        JSONObject state = new JSONObject().put("headline", "3rd in line").put("detail", "Set off at about 3:05 pm").put("trip", "2.0 miles · 8 min by car · 38 min on foot").put("turnAt", turnAt).put("step", 1).put("stage", "waiting");
         assertTrue(LiveCard.show(app, state, "Hampton Barbers", "/queue/hampton-vale/"));
         assertEquals(1, cards().length);
         LiveCard.end(app);
         assertEquals(0, cards().length);
         assertTrue(LiveCard.show(app, state, "Hampton Barbers", "/queue/hampton-vale/"));
-        LiveCard.show(app, state.put("headline", "Time to set off").put("detail", "2nd in line · 8 min by car").put("step", 2).put("stage", "go"), "Hampton Barbers", "/queue/hampton-vale/");
+        LiveCard.show(app, state.put("headline", "Time to set off").put("detail", "2nd in line").put("step", 2).put("stage", "go"), "Hampton Barbers", "/queue/hampton-vale/");
         StatusBarNotification[] now = cards();
         assertEquals(1, now.length);
         Notification card = now[0].getNotification();

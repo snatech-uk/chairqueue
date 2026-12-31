@@ -16,9 +16,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     @MainActor private func drawCards() {
         let turn = Date().addingTimeInterval(24 * 60).timeIntervalSince1970 * 1000
         let states: [(String, QueuePlace.ContentState)] = [
-            ("1-waiting", .init(headline: "3rd in line", detail: "Set off 3:05 pm · 8 min by car", ahead: 2, turnAt: turn, leaveAt: turn, step: 1, stage: "waiting")),
-            ("2-go", .init(headline: "Time to set off", detail: "2nd in line · 8 min by car", ahead: 1, turnAt: turn, leaveAt: 0, step: 2, stage: "go")),
-            ("3-turn", .init(headline: "It’s your turn", detail: "Chair 2 with Jay", ahead: 0, turnAt: 0, leaveAt: 0, step: 3, stage: "turn")),
+            ("1-waiting", .init(headline: "3rd in line", detail: "Set off at about 3:05 pm", ahead: 2, turnAt: turn, leaveAt: turn, step: 1, trip: "2.0 miles · 8 min by car · 38 min on foot", stage: "waiting")),
+            ("2-go", .init(headline: "Time to set off", detail: "2nd in line", ahead: 1, turnAt: turn, leaveAt: 0, step: 2, trip: "2.0 miles · 8 min by car · 38 min on foot", stage: "go")),
+            ("3-turn", .init(headline: "It’s your turn", detail: "Chair 2 with Jay", ahead: 0, turnAt: 0, leaveAt: 0, step: 3, trip: "", stage: "turn")),
         ]
         guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
         for (name, state) in states {

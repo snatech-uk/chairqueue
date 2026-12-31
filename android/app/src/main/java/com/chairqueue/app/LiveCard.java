@@ -46,6 +46,9 @@ final class LiveCard {
         long turnAt = state.optLong("turnAt", 0);
         boolean ahead = turnAt > System.currentTimeMillis();
 
+        String trip = state.optString("trip");
+        String text = trip.isEmpty() ? state.optString("detail") : state.optString("detail") + " · " + trip;
+
         NotificationCompat.ProgressStyle bar = new NotificationCompat.ProgressStyle()
             .setStyledByProgress(false)
             .setProgressSegments(Arrays.asList(part(step >= 1), part(step >= 2), part(step >= 3)))
@@ -55,7 +58,7 @@ final class LiveCard {
             .setSmallIcon(R.drawable.ic_alert)
             .setColor(RED)
             .setContentTitle(state.optString("headline"))
-            .setContentText(state.optString("detail"))
+            .setContentText(text)
             .setSubText(shop)
             .setStyle(bar)
             .setOngoing(true)

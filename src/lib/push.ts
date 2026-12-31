@@ -83,13 +83,13 @@ export function myTrip(shop: string): MyTrip | null {
   const t = read<MyTrip>(TRIP_KEY);
   return t && t.shop === shop && t.day === londonDay(Date.now()) && t.car && t.walk ? t : null;
 }
-export const tripNow = (shop: string): Trip | null => { const t = myTrip(shop); return t ? tripOf(t[t.by].mins, t.by) : null; };
+export const tripNow = (shop: string): Trip | null => { const t = myTrip(shop); return t ? tripOf({ by: t.by, car: t.car.mins, foot: t.walk.mins, far: Math.max(50, Math.round((t.car.m || t.walk.m) / 50) * 50) }) : null; };
 export const forgetTrip = () => write(TRIP_KEY, null);
 export async function setTrip(shop: string, id: string, t: Travel, by: By): Promise<void> {
   write(TRIP_KEY, { ...t, shop, by, day: londonDay(Date.now()), at: Date.now() });
   if (alertsOn(shop, id)) { const cloud = await import('./cloud'); await cloud.setAlertTrip(shop, tripNow(shop)); }
 }
-const tripPart = (shop: string) => { const t = tripNow(shop); return t ? { go: t.mins, by: t.by } : {}; };
+const tripPart = (shop: string) => { const t = tripNow(shop); return t ? { by: t.by, car: t.car, foot: t.foot, far: t.far } : {}; };
 
 // Asks the phone for permission, then gives the shop's queue this phone's alert address.
 export async function turnOnAlerts(shop: string, id: string, shopName: string): Promise<'on' | 'blocked' | 'failed'> {

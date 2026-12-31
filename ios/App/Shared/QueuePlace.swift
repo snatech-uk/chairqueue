@@ -15,6 +15,8 @@ struct QueuePlace: ActivityAttributes {
         var leaveAt: Double?
         /// How many parts of the bar are reached: 1 in the queue, 2 setting off, 3 in the shop.
         var step: Int?
+        /// The distance and the time by car and on foot, or empty.
+        var trip: String?
         /// "waiting", "go", "next" or "turn".
         var stage: String
 
@@ -95,6 +97,9 @@ struct PlaceCard: View {
                     }
                 }
                 .fixedSize(horizontal: true, vertical: false)
+            }
+            if let trip = state.trip, !trip.isEmpty {
+                Text(trip).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
             }
             PlaceBar(step: state.step ?? 1)
         }

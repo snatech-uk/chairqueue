@@ -133,8 +133,8 @@ async function alertShop(biz, shop) {
       const cur = await tx.get(d.ref);
       if (!cur.exists) return null;
       const a = cur.data();
-      const trip = tripOf(a.go, a.by);
-      const plan = planAlert(board, d.id, now, a.sent, typeof a.name === 'string' ? a.name.slice(0, 60) : '', a.lead, trip);
+      const trip = tripOf(a);
+      const plan = planAlert(board, d.id, now, a.sent, typeof a.name === 'string' ? a.name.slice(0, 60) : '', a.lead, trip, Boolean(a.fcm && (a.live || a.card)));
       const place = (a.live || a.card) && a.fcm ? liveState(board, d.id, now, trip) : null;
       const live = place && liveMoved(wasLive(a.ls), place) ? place : null;
       const patch = {};

@@ -100,7 +100,7 @@ export const dropName = async (shop: string, id: string) => deleteDoc(doc(await 
 // Turn alerts: this phone's alert address, filed under the customer's own account at the shop
 // where they hold a ticket. The server deletes it when the ticket is over.
 // A browser gives `endpoint` and two keys; the app gives `fcm` (and on iPhone `live`, for the lock screen).
-export type AlertAddress = ({ endpoint: string; p256dh: string; auth: string } | { fcm: string; live?: string }) & { day: string; at: number; name: string; page: string; lead?: number; go?: number; by?: 'car' | 'walk'; card?: true };
+export type AlertAddress = ({ endpoint: string; p256dh: string; auth: string } | { fcm: string; live?: string }) & { day: string; at: number; name: string; page: string; lead?: number; by?: 'car' | 'walk'; car?: number; foot?: number; far?: number; card?: true };
 const myAlert = async (shop: string) => {
   const { auth } = fb();
   await auth.authStateReady();
@@ -112,9 +112,9 @@ export const saveAlert = async (shop: string, a: AlertAddress) => { await setDoc
 export const setAlertLead = async (shop: string, lead: number) => setDoc(await myAlert(shop), { lead }, { merge: true });
 // The iPhone gave (or changed) the address of the queue place on its lock screen.
 export const setAlertLive = async (shop: string, live: string) => updateDoc(await myAlert(shop), { live });
-// The customer's journey to the shop: how many minutes and by what, so the server can say when to
-// set off. Never where they are. Null takes it away again.
-export const setAlertTrip = async (shop: string, t: { mins: number; by: 'car' | 'walk' } | null) => { await updateDoc(await myAlert(shop), t ? { go: t.mins, by: t.by } : { go: deleteField(), by: deleteField() }); moved(shop); };
+// The customer's journey to the shop: how far, the minutes by car and on foot, and which they picked, so
+// the messages can say so and when to set off. Never where they are. Null takes it away again.
+export const setAlertTrip = async (shop: string, t: { by: 'car' | 'walk'; car: number; foot: number; far: number } | null) => { await updateDoc(await myAlert(shop), t ? { by: t.by, car: t.car, foot: t.foot, far: t.far } : { by: deleteField(), car: deleteField(), foot: deleteField(), far: deleteField() }); moved(shop); };
 // How long the journey takes. The place is used for this one answer and not kept (functions/travel.js).
 export const travelTime = (shop: string, from: [number, number], to: [number, number] | null) => ask<import('./travel').Travel>('travelTime', { shop, from, ...(to ? { to } : {}) }, 20_000);
 export const dropAlert = async (shop: string) => deleteDoc(await myAlert(shop));

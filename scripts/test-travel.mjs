@@ -93,19 +93,25 @@ try {
   ok(last.status === 429, 'one customer cannot ask over and over', String(last.status));
 
   // ---------- told to set off, and the Android card ----------
+  const trip = { by: 'car', car: 1, foot: 38, far: 3219 };
   const base = { day, at: now, name: 'Hampton Barbers', page: '/queue/hampton-vale/', lead: 1, fcm: 'app-token:0123456789_abcdefghij' };
-  ok(await save({ ...base, go: 20 }) === 403 && await save({ ...base, go: 20, by: 'bus' }) === 403 && await save({ ...base, go: 500, by: 'car' }) === 403, 'a journey that is not one is refused');
-  ok(await save({ ...base, go: 20, by: 'car', lat: 52 }) === 403, 'and so is a place');
-  ok(await save({ ...base, go: 1, by: 'walk', card: true }) === 200, 'the minutes and the way are kept');
+  ok(await save({ ...base, car: 20 }) === 403 && await save({ ...base, ...trip, by: 'bus' }) === 403 && await save({ ...base, ...trip, far: 9e6 }) === 403, 'a journey that is not one is refused');
+  ok(await save({ ...base, ...trip, lat: 52 }) === 403, 'and so is a place');
+  ok(await save({ ...base, ...trip, card: true }) === 200, 'the distance, the minutes and the way are kept');
   await call('queueMoved', { shop: 'hampton-vale' });
   const card = await wait((m) => m.data?.card);
   const state = card && JSON.parse(card.data.card);
-  ok(state?.step === 1 && /^Set off .* · 1 min on foot$/.test(state.detail) && !card.notification && card.android.priority === 'high' && card.data.shop === 'Hampton Barbers', 'Android gets the card, as data the app draws', JSON.stringify(card));
-  ok(!got.some((m) => m.data?.stage === 'go'), 'too early to set off');
-  await save({ go: 60, by: 'car' });
+  ok(state?.step === 1 && /^Set off at about /.test(state.detail) && state.trip === '2.0 miles · 1 min by car · 38 min on foot' && !card.notification && card.android.priority === 'high' && card.data.shop === 'Hampton Barbers', 'Android gets the card, as data the app draws', JSON.stringify(card));
+  ok(!got.some((m) => m.data?.stage === 'go' || m.data?.stage === 'trip'), 'too early to set off, and no second message on top of the card');
+  await fetch(alert, { method: 'DELETE', headers: ADMIN });
+  await save({ ...base, ...trip }); await call('queueMoved', { shop: 'hampton-vale' });
+  const note = await wait((m) => m.data?.stage === 'trip');
+  ok(/^Set off at about/.test(note?.notification.title ?? '') && /2\.0 miles away: 1 min by car or 38 min on foot\. About \d+ minutes to your turn/.test(note.notification.body), 'without the card, a message with the distance, both times and the time left', JSON.stringify(note));
+  await save({ card: true });
+  await save({ car: 60 });
   await call('queueMoved', { shop: 'hampton-vale' });
   const go = await wait((m) => m.data?.stage === 'go');
-  ok(/^Time to set off for Hampton Barbers$/.test(go?.notification.title ?? '') && /about 1 hr by car/.test(go.notification.body), 'time to set off: told, with the journey', JSON.stringify(go));
+  ok(/^Time to set off for Hampton Barbers$/.test(go?.notification.title ?? '') && /2\.0 miles away: 1 hr by car or 38 min on foot\. About \d+ minutes to your turn/.test(go.notification.body), 'time to set off: told, with the journey', JSON.stringify(go));
   ok(await wait((m) => m.data?.card && m.data.card !== 'end' && JSON.parse(m.data.card).stage === 'go'), 'and the card changes to say so');
   await call('queueMoved', { shop: 'hampton-vale' }); await sleep(1000);
   ok(got.filter((m) => m.data?.stage === 'go').length === 1, 'told once');

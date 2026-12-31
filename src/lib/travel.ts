@@ -3,7 +3,7 @@
 //
 // Where the customer is: read from the phone only when they ask, rounded to about 100 metres
 // before it leaves the phone, used for one answer and never stored. What ChairQueue keeps, until
-// the ticket closes, is only the number of minutes and whether they are driving or walking.
+// the ticket closes, is only the distance, the minutes by car and on foot, and which they chose.
 export type By = 'car' | 'walk';
 export type Leg = { mins: number; m: number };
 // `about`: worked out from the straight-line distance, because the map service gave no answer.

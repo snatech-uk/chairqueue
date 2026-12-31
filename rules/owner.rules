@@ -350,7 +350,7 @@ service cloud.firestore {
         allow list: if false;
         allow create, update: if isAccount() && request.auth.uid == uid
           && uid in get(/databases/$(database)/documents/boards/$(shop)).data.t
-          && alert().keys().hasOnly(['endpoint', 'p256dh', 'auth', 'fcm', 'live', 'ls', 'day', 'at', 'name', 'page', 'sent', 'lead', 'go', 'by', 'card'])
+          && alert().keys().hasOnly(['endpoint', 'p256dh', 'auth', 'fcm', 'live', 'ls', 'day', 'at', 'name', 'page', 'sent', 'lead', 'by', 'car', 'foot', 'far', 'card'])
           // A browser's address (endpoint and its two keys), the phone app's (fcm), or both.
           && ('endpoint' in alert() || 'fcm' in alert())
           && (!('endpoint' in alert()) || (alert().endpoint is string && alert().endpoint.size() >= 12 && alert().endpoint.size() <= 800
@@ -366,9 +366,14 @@ service cloud.firestore {
           && alert().page is string && alert().page.size() <= 160
           // How many minutes before their turn the customer wants the first alert (1 to 180).
           && (!('lead' in alert()) || (alert().lead is int && alert().lead >= 1 && alert().lead <= 180))
-          // The journey to the shop: minutes and car or walk, both or neither. Never a place.
-          && ('go' in alert()) == ('by' in alert())
-          && (!('go' in alert()) || (alert().go is int && alert().go >= 1 && alert().go <= 180 && alert().by in ['car', 'walk']))
+          // The journey to the shop: how they are travelling, the minutes by car
+          // and on foot and the distance in metres, all or none. Never a place.
+          && (alert().keys().hasAll(['by', 'car', 'foot', 'far'])
+            ? alert().by in ['car', 'walk']
+              && alert().car is int && alert().car >= 1 && alert().car <= 10000
+              && alert().foot is int && alert().foot >= 1 && alert().foot <= 10000
+              && alert().far is int && alert().far >= 1 && alert().far <= 1000000
+            : !alert().keys().hasAny(['by', 'car', 'foot', 'far']))
           // The Android app shows the queue place as a card on the lock screen.
           && (!('card' in alert()) || ('fcm' in alert() && alert().card == true))
           && (resource == null

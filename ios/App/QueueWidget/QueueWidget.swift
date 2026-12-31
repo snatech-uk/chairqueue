@@ -34,6 +34,7 @@ struct QueuePlaceActivity: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
                         Text("\(context.state.detail) · \(context.attributes.shop)").font(.subheadline).lineLimit(1)
+                        if let trip = context.state.trip, !trip.isEmpty { Text(trip).font(.caption).lineLimit(1) }
                         PlaceBar(step: context.state.step ?? 1)
                     }
                 }
