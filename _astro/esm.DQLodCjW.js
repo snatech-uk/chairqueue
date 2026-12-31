@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["_astro/web.ChZj35Sv.js","_astro/dist.Cv-Y3LR6.js","_astro/definitions.BdWVgBTV.js"])))=>i.map(i=>d[i]);
+import{a as e}from"./dist.Cv-Y3LR6.js";import{n as t,t as n}from"./definitions.BdWVgBTV.js";import{t as r}from"./preload-helper.DygEbaNj.js";var i=e(`Haptics`,{web:()=>r(()=>import(`./web.ChZj35Sv.js`).then(e=>new e.HapticsWeb),__vite__mapDeps([0,1,2]))});export{i as Haptics,n as ImpactStyle,t as NotificationType};

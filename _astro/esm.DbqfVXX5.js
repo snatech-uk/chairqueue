@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["_astro/web.BPTw0eGP.js","_astro/dist.Cv-Y3LR6.js","_astro/definitions.DlpntO5o.js"])))=>i.map(i=>d[i]);
+import{a as e}from"./dist.Cv-Y3LR6.js";import{t}from"./synapse.I42WLusp.js";import{t as n}from"./definitions.DlpntO5o.js";import{t as r}from"./preload-helper.DygEbaNj.js";var i=e(`Filesystem`,{web:()=>r(()=>import(`./web.BPTw0eGP.js`).then(e=>new e.FilesystemWeb),__vite__mapDeps([0,1,2]))});t();export{n as Directory,i as Filesystem};

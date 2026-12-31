@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["_astro/web.Bc6IGLWI.js","_astro/dist.Cv-Y3LR6.js"])))=>i.map(i=>d[i]);
+import{a as e}from"./dist.Cv-Y3LR6.js";import{t}from"./preload-helper.DygEbaNj.js";var n=e(`Network`,{web:()=>t(()=>import(`./web.Bc6IGLWI.js`).then(e=>new e.NetworkWeb),__vite__mapDeps([0,1]))});export{n as Network};

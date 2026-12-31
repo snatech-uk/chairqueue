@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["_astro/web.AB30qhKu.js","_astro/dist.Cv-Y3LR6.js"])))=>i.map(i=>d[i]);
+import{a as e}from"./dist.Cv-Y3LR6.js";import{t}from"./preload-helper.DygEbaNj.js";var n=e(`App`,{web:()=>t(()=>import(`./web.AB30qhKu.js`).then(e=>new e.AppWeb),__vite__mapDeps([0,1]))});export{n as App};

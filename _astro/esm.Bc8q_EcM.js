@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["_astro/web.Ca3Sq8wM.js","_astro/index.esm.BzICWKCe.js","_astro/dist.Cv-Y3LR6.js","_astro/index.esm.Bvfk6hvz.js","_astro/definitions.BGE-UyDr.js"])))=>i.map(i=>d[i]);
+import{a as e}from"./dist.Cv-Y3LR6.js";import"./definitions.BGE-UyDr.js";import{t}from"./preload-helper.DygEbaNj.js";var n=e(`FirebaseAuthentication`,{web:()=>t(()=>import(`./web.Ca3Sq8wM.js`).then(e=>new e.FirebaseAuthenticationWeb),__vite__mapDeps([0,1,2,3,4]))});export{n as FirebaseAuthentication};

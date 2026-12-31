@@ -1,0 +1,1 @@
+import"./native.CcFa3bPt.js";import"./access._geaoOi5.js";import"./app.DYhOLqXP.js";import"./shops.CLKO1HaY.js";import"./preload-helper.DygEbaNj.js";document.documentElement;async function e(){}export{e as startAppShell};
