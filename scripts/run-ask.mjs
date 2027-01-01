@@ -12,7 +12,7 @@ try {
   symlinkSync(path.join(here, 'functions/node_modules'), path.join(dir, 'functions/node_modules'));
   mkdirSync(path.join(dir, 'rules'));
   cpSync('rules/test.rules', path.join(dir, 'rules/test.rules'));
-  writeFileSync(path.join(dir, 'functions/.env.local'), 'ASK_AI=1\nCLAUDE_URL=http://127.0.0.1:5898\nREVIEWS_GOOGLE=1\nGOOGLE_URL=http://127.0.0.1:5897\n');
+  writeFileSync(path.join(dir, 'functions/.env.local'), 'ASK_AI=1\nASK_AI_LISTS=1\nCLAUDE_URL=http://127.0.0.1:5898\nREVIEWS_GOOGLE=1\nGOOGLE_URL=http://127.0.0.1:5897\n');
   writeFileSync(path.join(dir, 'functions/.secret.local'), 'ANTHROPIC_API_KEY=test-key\nGOOGLE_REVIEWS={"client_id":"cid","client_secret":"test-secret"}\nFAL_KEY=x\nVAPID_PRIVATE=x\n');
   cpSync('firebase.test.json', path.join(dir, 'firebase.json'));
   const test = `cd "${here}" && node scripts/test-ask.mjs`;

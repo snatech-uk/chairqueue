@@ -43,7 +43,7 @@ import Base from '../../layouts/Base.astro';
         </form>
         <details class="rp__card ai__hist" data-hist hidden>
           <summary>Changes made from Ask AI</summary>
-          <p class="u-hint">Price, special hours and notice changes you applied here, newest first. Undo puts back what was there before.</p>
+          <p class="u-hint">Price, service, special hours and notice changes you applied here, newest first. Undo puts back what was there before.</p>
           <ul data-hist-list></ul>
           <p class="ai__cardState" data-hist-msg role="status" hidden></p>
         </details>
@@ -55,7 +55,7 @@ import Base from '../../layouts/Base.astro';
 
 <script>
   import * as cloud from '../../lib/cloud';
-  import { setOptions, type Board, type LiveMode } from '../../lib/board';
+  import { setBarber, setOptions, type Barber, type Board, type LiveMode } from '../../lib/board';
   import { draftKey } from '../../lib/menu';
   import { renderMarkdown } from '../../lib/markdown';
   import { openTool } from '../../lib/shop-tool';
@@ -85,21 +85,42 @@ import Base from '../../layouts/Base.astro';
   // exactly as the queue desk saves it, and the database rules decide whether they may.
   const LEVEL: Record<string, string> = { auto: 'Worked out from the queue', quiet: 'Quiet: walk straight in', steady: 'Short wait', busy: 'Busy', 'very-busy': 'Very busy', paused: 'Not cutting right now' };
   const dayText = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const title = (s: cloud.Suggestion) => s.action === 'note' ? 'Message customers see on the queue' : s.action === 'avg' ? 'Minutes allowed per cut' : s.action === 'mode' ? 'How busy the shop looks' : s.action === 'online' ? 'Online joining'
-    : s.action === 'price' ? `Price of ${s.item}` : s.action === 'hours' ? `Opening hours on ${dayText(s.date)}` : 'Notice on the shop’s page';
-  const shown = (s: cloud.Suggestion, v: cloud.Suggestion['from']) => s.action === 'note' ? (v ? `“${v}”` : 'No message') : s.action === 'avg' ? `${v} minutes` : s.action === 'mode' ? LEVEL[String(v)] ?? String(v)
+  type One = cloud.QueueSuggestion | cloud.PublishedSuggestion | cloud.PublishedChange | cloud.BarberChange;
+  const title = (s: One) => s.action === 'note' ? 'Message customers see on the queue' : s.action === 'avg' ? 'Minutes allowed per cut' : s.action === 'mode' ? 'How busy the shop looks' : s.action === 'online' ? 'Online joining'
+    : s.action === 'price' ? `Price of ${s.item}` : s.action === 'service' ? `New service: ${s.item} (${s.cat})` : s.action === 'barber' ? s.name : s.action === 'hours' ? `Opening hours on ${dayText(s.date)}` : 'Notice on the shop’s page';
+  const STATE = { working: 'Working', break: 'On a break', off: 'Off' };
+  const shown = (s: One, v: One['from']): string => s.action === 'note' ? (v ? `“${v}”` : 'No message') : s.action === 'avg' ? `${v} minutes` : s.action === 'mode' ? LEVEL[String(v)] ?? String(v)
     : s.action === 'online' ? (v ? 'Open: customers can join from a phone' : 'Stopped: nobody new can join from a phone or the door code')
-    : s.action === 'price' ? String(v) : s.action === 'notice' ? (v ? `“${v}”` : 'No notice')
+    : s.action === 'price' ? String(v) : s.action === 'notice' ? (v ? `“${v}”` : 'No notice') : s.action === 'barber' ? STATE[v as cloud.BarberState]
+    : s.action === 'service' ? (() => { const x = v as cloud.NewService | null; return x ? `${x.price}${x.note ? `, “${x.note}”` : ''}` : 'Not on the list'; })()
     : (() => { const o = v as cloud.SpecialHours | null; return !o ? 'The usual hours' : o.closed ? 'Closed all day' : `${o.open} to ${o.close}`; })();
-  const SEEN = { note: 'Customers will read these exact words on their phones and on the shop TV.', avg: 'Waiting times shown to customers are worked out from this.', mode: 'Customers see this on the shop’s page.', online: 'Everyone already waiting keeps their place, and walk-ins can still be added at the desk.',
-    price: 'Customers see this price on the shop’s page, and the till offers it when a cut is finished.', hours: 'Customers see these hours on the shop’s page for that date only.', notice: 'Customers will read these exact words on the shop’s page.' };
+  // Who sees it, and whether anyone is told. Waiting customers' alerts follow the waiting times (functions/turn-alerts.js).
+  const QUIET = 'No message is sent to anyone.', TIMES = 'Waiting times shown to customers are worked out from this. Waiting customers who turned on alerts are told if their own time changes.';
+  const SEEN = { note: `Customers will read these exact words on their phones and on the shop TV. ${QUIET}`, avg: TIMES, mode: `Customers see this on the shop’s page. ${QUIET}`, online: `Everyone already waiting keeps their place, and walk-ins can still be added at the desk. ${QUIET}`,
+    price: `Customers see this price on the shop’s page, and the till offers it when a cut is finished. ${QUIET}`, hours: `Customers see these hours on the shop’s page for that date only. ${QUIET}`, notice: `Customers will read these exact words on the shop’s page. ${QUIET}`,
+    service: `Customers see it on the shop’s page, and the till offers it when a cut is finished. ${QUIET}`, barber: `${TIMES} A barber set as off stays off until someone sets them as working again.` };
+  const MANY = { price: ['New prices', 'price'], service: ['New services', 'service'], hours: ['Special opening hours', 'date'], barber: ['Barbers on the queue', 'barber'] } as const;
   // Edits left unpublished on the Prices page on this device would later replace a change made here.
   const draftHere = (id: string) => { try { return Boolean(localStorage.getItem(draftKey(id)) || localStorage.getItem(`hb-visit-v1:${id}`)); } catch { return false; } };
-  const save = (s: cloud.Suggestion) => cloud.isPublished(s) ? cloud.applyPublished(s)
-    : cloud.actStaff(s.shop, (b: Board, now: number) => {
+  const stateNow = (s?: Barber): cloud.BarberState | '' => (!s ? '' : !s.on ? 'off' : s.brk ? 'break' : 'working');
+  // `again`: an earlier tap on this card got no answer, so what it asked for may already be there.
+  const save = (s: cloud.Suggestion, rows: cloud.ManySuggestion['rows'], again: boolean): Promise<unknown> => {
+    if (cloud.isPublished(s)) return cloud.applyPublished(s.shop, [s], s.card);
+    if (s.action === 'many' && s.of !== 'barber') return cloud.applyPublished(s.shop, rows as (cloud.PublishedChange & { n: number })[], s.card);
+    return cloud.actStaff(s.shop, (b: Board, now: number) => {
+      if (s.action === 'many') {
+        return (rows as cloud.BarberChange[]).reduce((at, r) => {
+          const is = stateNow(at.staff[r.b]);
+          if (again && is === r.to) return at;
+          if (is !== r.from) throw new Stale();
+          return setBarber(at, r.b, { on: r.to !== 'off', brk: r.to === 'break' }, now);
+        }, b);
+      }
+      if (again && b[s.action] === s.to) return b;
       if (b[s.action] !== s.from) throw new Stale(); // someone changed it since the card was made
       return setOptions(b, s.action === 'note' ? { note: s.to } : s.action === 'avg' ? { avg: s.to } : s.action === 'mode' ? { mode: s.to as LiveMode } : { online: s.to }, now);
     });
+  };
   const isStale = (e: unknown) => e instanceof Stale || (e as { code?: string })?.code === 'stale';
 
   // ---------- the history of price, hours and notice changes, with undo ----------
@@ -123,7 +144,7 @@ import Base from '../../layouts/Base.astro';
         b.addEventListener('click', async () => {
           b.disabled = true;
           const back = { ...r.s, from: r.s.to, to: r.s.from } as cloud.PublishedSuggestion;
-          try { await cloud.applyPublished(back, r.id); histMsg.textContent = 'Undone. It is back to what it was before.'; }
+          try { await cloud.applyPublished(r.s.shop, [back], '', r.id); histMsg.textContent = 'Undone. It is back to what it was before.'; }
           catch (e) { histMsg.textContent = isStale(e) ? 'Not undone: it has been changed again since. Change it on the Prices page.' : cloud.denied(e) ? 'Not undone: your login is not allowed to change this.' : 'Not undone. Check the internet connection and try again.'; }
           histMsg.hidden = false;
           history();
@@ -139,20 +160,38 @@ import Base from '../../layouts/Base.astro';
     el.className = 'ai__card';
     el.dataset.card = s.action;
     const row = (label: string, value: string, cls = '') => { const p = document.createElement('p'); p.className = cls; const b = document.createElement('small'); b.textContent = label; const v = document.createElement('span'); v.textContent = value; p.append(b, v); return p; };
+    const list = s.action === 'many' ? s : null, one = s as One, what = list ? MANY[list.of][0] : title(one), published = list ? list.of !== 'barber' : cloud.isPublished(s);
     const head = document.createElement('b');
-    head.textContent = `Suggested change: ${title(s)}`;
-    const where = document.createElement('small');
-    where.textContent = s.action === 'price' && s.list === 'business' ? `${s.shopName} and every other shop on the same price list` : s.shopName;
+    head.textContent = list ? `Suggested changes: ${what}` : `Suggested change: ${what}`;
+    const where = document.createElement('small'), any = list ? list.rows[0] : one;
+    const shared = (any.action === 'price' || any.action === 'service') && any.list === 'business';
+    where.textContent = shared ? `${s.shopName} and every other shop on the same price list` : s.shopName;
     const note = document.createElement('p');
     note.className = 'u-hint';
-    note.textContent = `${SEEN[s.action]}${s.action === 'price' && s.list === 'business' ? ' This changes all your shops.' : ''} Nothing changes until you tap Apply.${cloud.isPublished(s) && draftHere(s.shop) ? ' You have edits on the Prices page on this device that are not published yet: publishing them later would replace this change.' : ''}`;
+    note.textContent = `${SEEN[any.action]}${shared ? ' This changes all your shops.' : ''} Nothing changes until you tap Apply.${published && draftHere(s.shop) ? ' You have edits on the Prices page on this device that are not published yet: publishing them later would replace this change.' : ''}`;
+    // A card with several changes: a tick box for each, all ticked to start with.
+    const ticks = (list?.rows ?? []).map((r) => {
+      const label = document.createElement('label'), tick = document.createElement('input'), words = document.createElement('span'), name = document.createElement('b'), change = document.createElement('span');
+      tick.type = 'checkbox';
+      tick.checked = true;
+      tick.dataset.row = String(r.n);
+      name.textContent = title(r);
+      change.textContent = `${shown(r, r.from)} → ${shown(r, r.to)}`;
+      words.append(name, change);
+      label.className = 'ai__row';
+      label.append(tick, words);
+      return { r, tick, label };
+    });
+    const chosen = () => ticks.filter((t) => t.tick.checked).map((t) => t.r);
     const acts = document.createElement('div');
     acts.className = 'ai__cardActs';
     const apply = document.createElement('button'), skip = document.createElement('button');
     apply.type = skip.type = 'button';
     apply.className = 'u-btn u-btn--primary';
-    apply.textContent = 'Apply';
+    const word = () => (list ? `Apply ${chosen().length} of ${ticks.length}` : 'Apply');
+    apply.textContent = word();
     apply.dataset.apply = '';
+    for (const t of ticks) t.tick.addEventListener('change', () => { apply.textContent = word(); apply.disabled = !chosen().length; });
     skip.className = 'u-btn';
     skip.textContent = 'Don’t change';
     skip.dataset.skip = '';
@@ -166,23 +205,30 @@ import Base from '../../layouts/Base.astro';
       state.textContent = text;
       state.hidden = false;
       el.dataset.state = done ? 'done' : 'closed';
-      if (mine === turn && talk[at]?.who === 'ai') talk[at] = { who: 'ai', text: `${talk[at].text}\n\n[${title(s)} at ${s.shopName}: ${memo}]` };
+      if (mine === turn && talk[at]?.who === 'ai') talk[at] = { who: 'ai', text: `${talk[at].text}\n\n[${what} at ${s.shopName}: ${memo}]` };
     };
+    let again = false;
+    const lock = (on: boolean) => { apply.disabled = skip.disabled = on; for (const t of ticks) t.tick.disabled = on; };
     apply.addEventListener('click', async () => {
-      apply.disabled = skip.disabled = true;
+      const rows = chosen(), left = ticks.filter((t) => !t.tick.checked).map((t) => title(t.r));
+      if (list && !rows.length) return;
+      lock(true);
       apply.textContent = 'Saving…';
       try {
-        await save(s);
-        end(cloud.isPublished(s) ? 'Saved and published. You can undo it under “Changes made from Ask AI” below.' : 'Saved. Customers and the shop TV now see it.', `the person tapped Apply and it is now ${shown(s, s.to)}`, true);
-        if (cloud.isPublished(s)) history();
+        await save(s, rows, again);
+        const many = list ? `${rows.length} ${MANY[list.of][1]}${rows.length === 1 ? '' : 's'} saved${published ? ' and published' : ''}.${left.length ? ` Left as it was: ${left.join(', ')}.` : ''}` : '';
+        end(list ? `${many}${published ? ' You can undo each one under “Changes made from Ask AI” below.' : ''}` : published ? 'Saved and published. You can undo it under “Changes made from Ask AI” below.' : 'Saved. Customers and the shop TV now see it.',
+          list ? `the person tapped Apply. Now: ${rows.map((r) => `${title(r)} ${shown(r, r.to)}`).join('; ')}${left.length ? `. The person left out: ${left.join('; ')}` : ''}` : `the person tapped Apply and it is now ${shown(one, one.to)}`, true);
+        if (published) history();
       } catch (e) {
-        if (isStale(e)) end('Not saved: this setting was changed by someone else after the card was made. Ask again to see it as it is now.', 'not saved, because the setting had been changed since');
-        else { apply.disabled = skip.disabled = false; apply.textContent = 'Apply'; state.textContent = cloud.denied(e) ? 'Not saved: your login is not allowed to change this.' : 'Not saved. Check the internet connection and tap Apply again.'; state.hidden = false; }
+        if (isStale(e)) end(list ? 'Nothing was saved: one of these was changed by someone else after the card was made. Ask again to see them as they are now.' : 'Not saved: this setting was changed by someone else after the card was made. Ask again to see it as it is now.', 'not saved, because it had been changed since');
+        else if ((e as { reason?: string }).reason === 'busy') { lock(false); apply.textContent = word(); state.textContent = 'Nothing was saved: a barber on this card has a customer in the chair. Finish that cut on the queue desk, or untick that barber.'; state.hidden = false; }
+        else { again = true; lock(false); apply.textContent = word(); state.textContent = cloud.denied(e) ? 'Not saved: your login is not allowed to change this.' : 'Not saved. Check the internet connection and tap Apply again.'; state.hidden = false; }
       }
     });
     skip.addEventListener('click', () => end('Not changed.', 'the person chose not to change it'));
     acts.append(apply, skip);
-    el.append(head, where, row('Now', shown(s, s.from)), row('New', shown(s, s.to), 'ai__cardNew'), note, acts, state);
+    el.append(head, where, ...(list ? ticks.map((t) => t.label) : [row('Now', shown(one, one.from)), row('New', shown(one, one.to), 'ai__cardNew')]), note, acts, state);
     return el;
   }
 
